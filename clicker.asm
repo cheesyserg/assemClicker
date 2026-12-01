@@ -381,8 +381,18 @@ ClickThreadProc proc param:DWORD
 
     .while threadRunning == 1
 
+        ; ---- abort before firing if Stop was already requested ----
+        .if threadRunning == 0
+            jmp thread_exit
+        .endif
+
         ; ---- busy-wait until now >= target ----
         busy_spin:
+            ; Check the stop flag inside the spin so Stop is honoured
+            ; immediately instead of after the whole interval elapses.
+            .if threadRunning == 0
+                jmp thread_exit
+            .endif
             invoke QueryPerformanceCounter, addr qpcNow
             ; 64-bit compare: check high word first
             mov eax, qpcNow.HighPart
