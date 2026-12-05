@@ -24,7 +24,6 @@ MOUSEINPUT ENDS
 INPUT STRUCT
     type_       DWORD ?
     mi          MOUSEINPUT <>
-    padding     DWORD ?
 INPUT ENDS
 
 ; NEW: LARGE_INTEGER for QueryPerformanceCounter
@@ -132,7 +131,9 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     isRunning         dd 0
     currentHotKeyCode dd 75h
     waitingForKey     dd 0
-    isClicking        DWORD ?
+    moveToPos         dd 0        ; cached: move cursor to target each click?
+    limitClicks       dd 0        ; cached: repeat-N-times mode active?
+    qpcDivHi          dd 0        ; scratch high word for 64-bit interval divide
     hInstance  dd 0
     hMainWnd   dd 0
     hHotkeyDlg dd 0
@@ -406,25 +407,21 @@ ClickThreadProc proc param:DWORD
         wait_done:
 
         ; ---- optional: move cursor to target position ----
-        invoke SendDlgItemMessageA, hMainWnd, 1014, 00F0h, 0, 0
-        .if eax == 1
+        .if moveToPos == 1
             invoke SetCursorPos, targetX, targetY
         .endif
 
         ; ---- fire click: down + up in ONE SendInput call (2 events) ----
-        ; This is the batched approach — half the syscall overhead
-        invoke SendInput, 1, addr inputDown, 28
-        invoke SendInput, 1, addr inputUp, 28
+        ; inputDown and inputUp are contiguous 28-byte INPUT structs
+        invoke SendInput, 2, addr inputDown, 28
 
         ; ---- double-click: fire a second pair if clickType == 1 ----
         .if clickType == 1
-            invoke SendInput, 1, addr inputDown, 28
-            invoke SendInput, 1, addr inputUp, 28
+            invoke SendInput, 2, addr inputDown, 28
         .endif
 
         ; ---- decrement click counter if limited clicks mode ----
-        invoke SendDlgItemMessageA, hMainWnd, 1012, 00F0h, 0, 0
-        .if eax != 1
+        .if limitClicks == 1
             dec clicksLeft
             .if clicksLeft == 0
                 mov threadRunning, 0
@@ -449,9 +446,6 @@ ClickThreadProc proc param:DWORD
     ret
 ClickThreadProc endp
 
-; We need PostMessageA — add proto here (after .code is fine with MASM)
-PostMessageA PROTO :DWORD, :DWORD, :DWORD, :DWORD
-
 ; ---------------------------------------------------------------------------
 ; StartClicking — MODIFIED
 ;
@@ -461,7 +455,7 @@ PostMessageA PROTO :DWORD, :DWORD, :DWORD, :DWORD
 ;   - Calls timeBeginPeriod(1) to set system timer resolution to 1 ms.
 ;   - Spawns ClickThreadProc instead of relying on WM_TIMER.
 ; ---------------------------------------------------------------------------
-StartClicking proc hWnd:DWORD
+StartClicking proc USES ebx hWnd:DWORD
     LOCAL vhh:DWORD, vmm:DWORD, vss:DWORD, vms:DWORD
     LOCAL interval_ms:DWORD
     .if isRunning == 0
@@ -515,28 +509,37 @@ StartClicking proc hWnd:DWORD
         invoke QueryPerformanceFrequency, addr qpcFreq
 
         ; 64-bit multiply: freq.LowPart * interval_ms
-        ; For intervals ≥ 1 ms and freq ≈ 10 MHz, result fits in 64 bits
+        ; For intervals ≥ 1 ms and freq ≈ 10 MHz, product fits in 64 bits
         mov eax, qpcFreq.LowPart
         mul interval_ms               ; edx:eax = freq.lo * interval_ms
-        ; Divide edx:eax by 1000 to get ticks per interval
-        ; Use a 64-bit divide trick: result fits in 32 bits for sane intervals
-        push edx
-        push eax
-        ; simple path: divide 64-bit by 1000
-        ; edx:eax already set from mul above
+
+        ; Proper 64-bit divide by 1000 (a naive 32-bit div faults once the
+        ; quotient exceeds 2^32, e.g. long intervals at a 10 MHz QPC).
+        ;   quotient = (hi:lo) / 1000
+        ; First divide the high word to get the high half of the result,
+        ; then divide the low word (whose remainder is the true high digit).
         mov ecx, 1000
-        div ecx                       ; eax = low 32 bits of result
+        mov ebx, eax                  ; save low word
+        mov eax, edx                  ; high word
+        xor edx, edx
+        div ecx
+        mov qpcDivHi, eax             ; high 32 bits of quotient
+        mov eax, ebx                  ; low word (remainder in edx is correct)
+        div ecx
         mov qpcInterval.LowPart, eax
-        ; high part contribution from freq.HighPart * interval_ms
-        ; For typical QPC freqs (< 100 MHz) and intervals < 1 hour,
-        ; HighPart contribution is 0 — safe to zero it
-        pop eax                       ; restore (discard, just for stack balance)
-        pop edx
-        mov qpcInterval.HighPart, 0
+        mov eax, qpcDivHi
+        mov qpcInterval.HighPart, eax
 
         ; Read click limit
         invoke GetDlgItemInt, hWnd, 1011, 0, 0
         mov clicksLeft, eax
+
+        ; Cache repeat / cursor-move radio states so the click thread never
+        ; has to SendMessage across threads on every click.
+        invoke SendDlgItemMessageA, hWnd, 1012, 00F0h, 0, 0
+        mov limitClicks, eax
+        invoke SendDlgItemMessageA, hWnd, 1014, 00F0h, 0, 0
+        mov moveToPos, eax
 
         ; Read target position
         invoke GetDlgItemInt, hWnd, 1016, 0, 0
@@ -660,11 +663,9 @@ DlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         .endif
 
     .elseif uMsg == 0312h ; WM_HOTKEY
-        .if isClicking == 1
-            mov isClicking, 0
+        .if isRunning == 1
             invoke StopClicking, hWnd
         .else
-            mov isClicking, 1
             invoke StartClicking, hWnd
         .endif
         invoke UpdateMainButtons, hWnd
