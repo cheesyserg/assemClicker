@@ -458,6 +458,7 @@ ClickThreadProc endp
 StartClicking proc USES ebx hWnd:DWORD
     LOCAL vhh:DWORD, vmm:DWORD, vss:DWORD, vms:DWORD
     LOCAL interval_ms:DWORD
+    LOCAL offset_ms:DWORD
     .if isRunning == 0
 
         ; Read button/click type from combo boxes
@@ -498,9 +499,15 @@ StartClicking proc USES ebx hWnd:DWORD
             mov baseInterval, 1
         .endif
 
-        ; Apply random offset to get actual interval for this session
-        invoke GetDlgItemInt, hWnd, 1007, 0, 0
-        invoke GetRandomInterval, baseInterval, eax
+        ; Apply random offset only when the "Random offset" checkbox is ticked
+        invoke SendDlgItemMessageA, hWnd, 1006, 00F0h, 0, 0 ; BM_GETCHECK
+        .if eax == 1
+            invoke GetDlgItemInt, hWnd, 1007, 0, 0
+            mov offset_ms, eax
+        .else
+            mov offset_ms, 0
+        .endif
+        invoke GetRandomInterval, baseInterval, offset_ms
         mov interval_ms, eax
 
         ; ---- NEW: Convert interval_ms → QPC ticks ----
@@ -530,14 +537,17 @@ StartClicking proc USES ebx hWnd:DWORD
         mov eax, qpcDivHi
         mov qpcInterval.HighPart, eax
 
-        ; Read click limit
+        ; Read click limit ("Repeat" radio = 1010; "Repeat until stopped" = 1012)
+        invoke SendDlgItemMessageA, hWnd, 1010, 00F0h, 0, 0 ; BM_GETCHECK
+        mov limitClicks, eax
         invoke GetDlgItemInt, hWnd, 1011, 0, 0
         mov clicksLeft, eax
+        .if clicksLeft == 0
+            mov clicksLeft, 1
+        .endif
 
         ; Cache repeat / cursor-move radio states so the click thread never
         ; has to SendMessage across threads on every click.
-        invoke SendDlgItemMessageA, hWnd, 1012, 00F0h, 0, 0
-        mov limitClicks, eax
         invoke SendDlgItemMessageA, hWnd, 1014, 00F0h, 0, 0
         mov moveToPos, eax
 
