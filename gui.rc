@@ -55,9 +55,9 @@ BEGIN
     AUTORADIOBUTTON "", 1014, 115, 130, 10, 10
     PUSHBUTTON      "Pick location", 1015, 130, 128, 60, 14
     LTEXT           "X", -1, 200, 130, 10, 10
-    EDITTEXT        1016, 210, 128, 35, 12, ES_NUMBER
+    EDITTEXT        1016, 210, 128, 35, 12
     LTEXT           "Y", -1, 255, 130, 10, 10
-    EDITTEXT        1017, 265, 128, 35, 12, ES_NUMBER
+    EDITTEXT        1017, 265, 128, 35, 12
 
     PUSHBUTTON      "Start (F6)", 1018, 5, 165, 150, 20
     PUSHBUTTON      "Stop (F6)", 1019, 165, 165, 150, 20, WS_DISABLED

@@ -41,7 +41,6 @@ UnregisterHotKey        PROTO :DWORD, :DWORD
 SetDlgItemInt           PROTO :DWORD, :DWORD, :DWORD, :DWORD
 GetDlgItemInt           PROTO :DWORD, :DWORD, :DWORD, :DWORD
 SetDlgItemTextA         PROTO :DWORD, :DWORD, :DWORD
-GetDlgItemTextA         PROTO :DWORD, :DWORD, :DWORD, :DWORD
 SetTimer                PROTO :DWORD, :DWORD, :DWORD, :DWORD
 KillTimer               PROTO :DWORD, :DWORD
 SendInput               PROTO :DWORD, :DWORD, :DWORD
@@ -57,7 +56,6 @@ UnhookWindowsHookEx     PROTO :DWORD
 CallNextHookEx          PROTO :DWORD, :DWORD, :DWORD, :DWORD
 GetCursorPos            PROTO :DWORD
 CreateWindowExA         PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
-SetWindowTextA          PROTO :DWORD, :DWORD
 SetWindowPos            PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
 DestroyWindow           PROTO :DWORD
 GetAsyncKeyState        PROTO :DWORD
@@ -79,32 +77,40 @@ timeEndPeriod           PROTO :DWORD
 QueryPerformanceCounter   PROTO :DWORD
 QueryPerformanceFrequency PROTO :DWORD
 PostMessageA              PROTO :DWORD, :DWORD, :DWORD, :DWORD
+Sleep                     PROTO :DWORD
 
 DlgProc         PROTO :DWORD, :DWORD, :DWORD, :DWORD
 AboutDlgProc    PROTO :DWORD, :DWORD, :DWORD, :DWORD
 HotkeyDlgProc  PROTO :DWORD, :DWORD, :DWORD, :DWORD
 MouseProc       PROTO :DWORD, :DWORD, :DWORD
 KbProc          PROTO :DWORD, :DWORD, :DWORD
+GetHotkeyName   PROTO
 UpdateMainButtons PROTO :DWORD
 StartClicking   PROTO :DWORD
 StopClicking    PROTO :DWORD
 SaveSettings    PROTO :DWORD
 LoadSettings    PROTO :DWORD
-GetRandomInterval PROTO :DWORD, :DWORD
+SetQpcInterval  PROTO :DWORD, :DWORD
 ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
 
 .data
     WM_SETICON  equ 80h
     ICON_SMALL   equ 0
     ICON_BIG     equ 1
+    WM_APP_STOP  equ 8001h
+    CFG_COUNT    equ 5
+    CB_COUNT     equ 5
 
-    ; Batched input pair: down + up sent in a single SendInput call
-    ; This halves syscall overhead vs two separate SendInput calls
+    ; Batched input pair: down + up sent in a single SendInput call.
+    ; Both are 28-byte INPUT structs declared back-to-back; SendInput(2, ...)
+    ; reads inputDown followed immediately by inputUp.
     inputDown  INPUT <0, <0, 0, 0, 0002h, 0, 0>>
     inputUp    INPUT <0, <0, 0, 0, 0004h, 0, 0>>
 
     infoMsg    db "Random offset varies the delay between clicks to mimic human behavior.", 0
     infoCap    db "Info", 0
+    errCap     db "Error", 0
+    errThread  db "Could not start the click thread.", 0
     szStatic   db "STATIC", 0
     fmtStr     db "X: %d, Y: %d", 13, 10, "Click to Pick", 0
     fmtInt     db "%d", 0
@@ -124,16 +130,31 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     keyMS      db "MS", 0
     keyOffset  db "Offset", 0
     keyHK      db "Hotkey", 0
+    keyRand    db "RandOffset", 0
 
-    downFlags  dd 0002h, 0008h, 0020h
-    upFlags    dd 0004h, 0010h, 0040h
+    ; Table-driven settings: control ID, INI key, load default
+    cfgTable  dd 1001, offset keyHH, 0
+              dd 1002, offset keyMM, 0
+              dd 1003, offset keySS, 0
+              dd 1004, offset keyMS, 100
+              dd 1007, offset keyOffset, 40
+
+    cbTable   dd 1008, offset cbLeft
+              dd 1008, offset cbRight
+              dd 1008, offset cbMiddle
+              dd 1009, offset cbSingle
+              dd 1009, offset cbDouble
+
+    downFlags  db 0002h, 0008h, 0020h
 
     isRunning         dd 0
     currentHotKeyCode dd 75h
+    savedHotKey       dd 0
     waitingForKey     dd 0
     moveToPos         dd 0        ; cached: move cursor to target each click?
     limitClicks       dd 0        ; cached: repeat-N-times mode active?
-    qpcDivHi          dd 0        ; scratch high word for 64-bit interval divide
+    randomOffset      dd 0        ; cached random offset range (ms)
+    randState         dd 0        ; xorshift32 PRNG state
     hInstance  dd 0
     hMainWnd   dd 0
     hHotkeyDlg dd 0
@@ -174,74 +195,108 @@ start:
     invoke ExitProcess, 0
 
 ; ---------------------------------------------------------------------------
-; GetRandomInterval — unchanged
+; SetQpcInterval — pick the next interval (base +/- random offset) and
+; store it as QPC ticks in qpcInterval.
 ; ---------------------------------------------------------------------------
-GetRandomInterval proc base:DWORD, offsetRange:DWORD
-    .if offsetRange == 0
+SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
+    LOCAL hiQ:DWORD
+
+    ; xorshift32 PRNG
+    mov eax, randState
+    mov ecx, eax
+    shl ecx, 13
+    xor eax, ecx
+    mov ecx, eax
+    shr ecx, 17
+    xor eax, ecx
+    mov ecx, eax
+    shl ecx, 5
+    xor eax, ecx
+    mov randState, eax
+
+    .if offsetRange != 0
+        xor edx, edx
+        mov ecx, offsetRange
+        add ecx, ecx
+        div ecx
         mov eax, base
-        ret
+        add eax, edx
+        sub eax, offsetRange
+        .if sdword ptr eax < 1
+            mov eax, 1
+        .endif
+    .else
+        mov eax, base
     .endif
-    invoke GetTickCount
+
+    ; ms -> QPC ticks: (ms * qpcFreq) / 1000 (split 64/32 divide)
+    mul qpcFreq.LowPart
+    mov ecx, 1000
+    mov ebx, eax
+    mov eax, edx
     xor edx, edx
-    mov ecx, offsetRange
-    add ecx, ecx
     div ecx
-    sub edx, offsetRange
-    mov eax, base
-    add eax, edx
-    .if sdword ptr eax < 1
-        mov eax, 1
-    .endif
+    mov hiQ, eax
+    mov eax, ebx
+    div ecx
+    mov qpcInterval.LowPart, eax
+    mov eax, hiQ
+    mov qpcInterval.HighPart, eax
     ret
-GetRandomInterval endp
+SetQpcInterval endp
 
 ; ---------------------------------------------------------------------------
-; LoadSettings / SaveSettings — unchanged
+; LoadSettings / SaveSettings — table-driven
 ; ---------------------------------------------------------------------------
-LoadSettings proc hWnd:DWORD
-    invoke GetPrivateProfileIntA, addr secMain, addr keyHH, 0, addr iniFile
-    invoke SetDlgItemInt, hWnd, 1001, eax, 0
-    invoke GetPrivateProfileIntA, addr secMain, addr keyMM, 0, addr iniFile
-    invoke SetDlgItemInt, hWnd, 1002, eax, 0
-    invoke GetPrivateProfileIntA, addr secMain, addr keySS, 0, addr iniFile
-    invoke SetDlgItemInt, hWnd, 1003, eax, 0
-    invoke GetPrivateProfileIntA, addr secMain, addr keyMS, 100, addr iniFile
-    invoke SetDlgItemInt, hWnd, 1004, eax, 0
-    invoke GetPrivateProfileIntA, addr secMain, addr keyOffset, 40, addr iniFile
-    invoke SetDlgItemInt, hWnd, 1007, eax, 0
+LoadSettings proc USES esi edi hWnd:DWORD
+    mov esi, offset cfgTable
+    mov edi, CFG_COUNT
+ls_loop:
+    invoke GetPrivateProfileIntA, addr secMain, dword ptr [esi+4], dword ptr [esi+8], addr iniFile
+    invoke SetDlgItemInt, hWnd, dword ptr [esi], eax, 0
+    add esi, 12
+    dec edi
+    jnz ls_loop
     invoke GetPrivateProfileIntA, addr secMain, addr keyHK, 75h, addr iniFile
     mov currentHotKeyCode, eax
+    invoke GetPrivateProfileIntA, addr secMain, addr keyRand, 0, addr iniFile
+    invoke SendDlgItemMessageA, hWnd, 1006, 00F1h, eax, 0
     ret
 LoadSettings endp
 
-SaveSettings proc hWnd:DWORD
-    invoke GetDlgItemInt, hWnd, 1001, 0, 0
+SaveSettings proc USES esi edi hWnd:DWORD
+    mov esi, offset cfgTable
+    mov edi, CFG_COUNT
+ss_loop:
+    invoke GetDlgItemInt, hWnd, dword ptr [esi], 0, 0
     invoke wsprintfA, addr tempBuf, addr fmtInt, eax
-    invoke WritePrivateProfileStringA, addr secMain, addr keyHH, addr tempBuf, addr iniFile
-    invoke GetDlgItemInt, hWnd, 1002, 0, 0
-    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
-    invoke WritePrivateProfileStringA, addr secMain, addr keyMM, addr tempBuf, addr iniFile
-    invoke GetDlgItemInt, hWnd, 1003, 0, 0
-    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
-    invoke WritePrivateProfileStringA, addr secMain, addr keySS, addr tempBuf, addr iniFile
-    invoke GetDlgItemInt, hWnd, 1004, 0, 0
-    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
-    invoke WritePrivateProfileStringA, addr secMain, addr keyMS, addr tempBuf, addr iniFile
-    invoke GetDlgItemInt, hWnd, 1007, 0, 0
-    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
-    invoke WritePrivateProfileStringA, addr secMain, addr keyOffset, addr tempBuf, addr iniFile
+    invoke WritePrivateProfileStringA, addr secMain, dword ptr [esi+4], addr tempBuf, addr iniFile
+    add esi, 12
+    dec edi
+    jnz ss_loop
     invoke wsprintfA, addr tempBuf, addr fmtInt, currentHotKeyCode
     invoke WritePrivateProfileStringA, addr secMain, addr keyHK, addr tempBuf, addr iniFile
+    invoke SendDlgItemMessageA, hWnd, 1006, 00F0h, 0, 0
+    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
+    invoke WritePrivateProfileStringA, addr secMain, addr keyRand, addr tempBuf, addr iniFile
     ret
 SaveSettings endp
+
+; ---------------------------------------------------------------------------
+; GetHotkeyName — resolve currentHotKeyCode into szKeyName
+; ---------------------------------------------------------------------------
+GetHotkeyName proc
+    invoke MapVirtualKeyA, currentHotKeyCode, 0
+    shl eax, 16
+    invoke GetKeyNameTextA, eax, addr szKeyName, 32
+    ret
+GetHotkeyName endp
 
 ; ---------------------------------------------------------------------------
 ; UpdateMainButtons — unchanged
 ; ---------------------------------------------------------------------------
 UpdateMainButtons proc hWnd:DWORD
-    invoke MapVirtualKeyA, currentHotKeyCode, 0
-    shl eax, 16
-    invoke GetKeyNameTextA, eax, addr szKeyName, 32
+    call GetHotkeyName
     invoke wsprintfA, addr szBtnBuffer, addr fmtStart, addr szKeyName
     invoke SetDlgItemTextA, hWnd, 1018, addr szBtnBuffer
     invoke wsprintfA, addr szBtnBuffer, addr fmtStop, addr szKeyName
@@ -254,8 +309,7 @@ UpdateMainButtons endp
 ; ---------------------------------------------------------------------------
 AboutDlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
     .if uMsg == 0111h
-        mov eax, wParam
-        and eax, 0FFFFh
+        movzx eax, word ptr wParam
         .if eax == 1 || eax == 2
             invoke EndDialog, hWnd, 0
         .endif
@@ -274,10 +328,12 @@ KbProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
         .if waitingForKey == 1
             mov edx, lParam
             mov eax, [edx]
+            .if eax == 10h || eax == 11h || eax == 12h
+                mov eax, 1
+                ret
+            .endif
             mov currentHotKeyCode, eax
-            invoke MapVirtualKeyA, currentHotKeyCode, 0
-            shl eax, 16
-            invoke GetKeyNameTextA, eax, addr szKeyName, 32
+            call GetHotkeyName
             invoke SetDlgItemTextA, hHotkeyDlg, 2002, addr szKeyName
             mov waitingForKey, 0
             invoke UnhookWindowsHookEx, hKbHook
@@ -328,19 +384,23 @@ HotkeyDlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
     .if uMsg == 0110h
         mov eax, hWnd
         mov hHotkeyDlg, eax
-        invoke MapVirtualKeyA, currentHotKeyCode, 0
-        shl eax, 16
-        invoke GetKeyNameTextA, eax, addr szKeyName, 32
+        mov waitingForKey, 0
+        call GetHotkeyName
         invoke SetDlgItemTextA, hWnd, 2002, addr szKeyName
     .elseif uMsg == 0111h
-        mov eax, wParam
-        and eax, 0FFFFh
+        movzx eax, word ptr wParam
         .if eax == 2001
-            mov waitingForKey, 1
-            invoke SetDlgItemTextA, hWnd, 2002, addr szPressAKey
-            invoke SetWindowsHookExA, 13, offset KbProc, hInstance, 0
-            mov hKbHook, eax
+            .if hKbHook == 0
+                mov waitingForKey, 1
+                invoke SetDlgItemTextA, hWnd, 2002, addr szPressAKey
+                invoke SetWindowsHookExA, 13, offset KbProc, hInstance, 0
+                mov hKbHook, eax
+                .if eax == 0
+                    mov waitingForKey, 0
+                .endif
+            .endif
         .elseif eax == 1 || eax == 2
+            mov waitingForKey, 0
             .if hKbHook != 0
                 invoke UnhookWindowsHookEx, hKbHook
                 mov hKbHook, 0
@@ -353,58 +413,62 @@ HotkeyDlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
 HotkeyDlgProc endp
 
 ; ---------------------------------------------------------------------------
-; NEW: ClickThreadProc
+; ClickThreadProc
 ;
 ; Runs on its own thread. Uses QueryPerformanceCounter for sub-millisecond
-; pacing — the only reliable way to sustain 1000 CPS on Windows.
-;
-; Algorithm:
-;   1. Get QPC frequency once.
-;   2. Snap the first target = now.
-;   3. Loop:
-;        a. Busy-wait until qpcNow >= qpcTarget.
-;        b. Fire click(s) via SendInput (batched down+up = 1 call).
-;        c. Advance target by qpcInterval (avoids drift).
-;        d. Check threadRunning flag; exit if 0.
-;
-; CPU usage: one core pegged at ~100% while clicking — unavoidable at
-; this speed since Windows Sleep() granularity is 1 ms at best.
+; pacing. Sleep(1) handles the bulk of long intervals; only the final ~2 ms
+; spins, keeping high-CPS accuracy without pegging a core for hours.
 ; ---------------------------------------------------------------------------
 ClickThreadProc proc param:DWORD
-    LOCAL fixedTarget_lo:DWORD
-    LOCAL fixedTarget_hi:DWORD
+    LOCAL spinTicks:DWORD
 
-    ; Get QPC frequency (counts per second) — done once per thread lifetime
-    invoke QueryPerformanceFrequency, addr qpcFreq
+    ; 2 ms in QPC ticks = qpcFreq / 500
+    mov eax, qpcFreq.LowPart
+    xor edx, edx
+    mov ecx, 500
+    div ecx
+    mov spinTicks, eax
 
     ; Snap starting target = now
     invoke QueryPerformanceCounter, addr qpcTarget
 
     .while threadRunning == 1
 
-        ; ---- abort before firing if Stop was already requested ----
+    wait_loop:
         .if threadRunning == 0
             jmp thread_exit
         .endif
 
-        ; ---- busy-wait until now >= target ----
-        busy_spin:
-            ; Check the stop flag inside the spin so Stop is honoured
-            ; immediately instead of after the whole interval elapses.
-            .if threadRunning == 0
-                jmp thread_exit
-            .endif
-            invoke QueryPerformanceCounter, addr qpcNow
-            ; 64-bit compare: check high word first
-            mov eax, qpcNow.HighPart
-            cmp eax, qpcTarget.HighPart
-            jg  wait_done          ; now.hi > target.hi → done
-            jl  busy_spin          ; now.hi < target.hi → keep waiting
-            ; high parts equal, compare low parts
-            mov eax, qpcNow.LowPart
-            cmp eax, qpcTarget.LowPart
-            jb  busy_spin          ; now.lo < target.lo → keep waiting
-        wait_done:
+        invoke QueryPerformanceCounter, addr qpcNow
+        ; remaining = qpcTarget - qpcNow (64-bit)
+        mov eax, qpcTarget.LowPart
+        sub eax, qpcNow.LowPart
+        mov edx, qpcTarget.HighPart
+        sbb edx, qpcNow.HighPart
+        test edx, edx
+        js  wait_done          ; target already passed
+        jnz do_sleep           ; far in future -> coarse sleep
+        cmp eax, spinTicks
+        jbe fine_spin          ; <= 2 ms left -> spin for accuracy
+
+    do_sleep:
+        invoke Sleep, 1
+        jmp wait_loop
+
+    fine_spin:
+        .if threadRunning == 0
+            jmp thread_exit
+        .endif
+        invoke QueryPerformanceCounter, addr qpcNow
+        mov eax, qpcNow.HighPart
+        cmp eax, qpcTarget.HighPart
+        ja  wait_done
+        jb  fine_spin
+        mov eax, qpcNow.LowPart
+        cmp eax, qpcTarget.LowPart
+        jb  fine_spin
+
+    wait_done:
 
         ; ---- optional: move cursor to target position ----
         .if moveToPos == 1
@@ -412,130 +476,153 @@ ClickThreadProc proc param:DWORD
         .endif
 
         ; ---- fire click: down + up in ONE SendInput call (2 events) ----
-        ; inputDown and inputUp are contiguous 28-byte INPUT structs
-        invoke SendInput, 2, addr inputDown, 28
+        invoke SendInput, 2, addr inputDown, sizeof INPUT
+        test eax, eax
+        jz  input_failed
 
         ; ---- double-click: fire a second pair if clickType == 1 ----
         .if clickType == 1
-            invoke SendInput, 2, addr inputDown, 28
+            invoke SendInput, 2, addr inputDown, sizeof INPUT
+            test eax, eax
+            jz  input_failed
         .endif
 
         ; ---- decrement click counter if limited clicks mode ----
         .if limitClicks == 1
             dec clicksLeft
-            .if clicksLeft == 0
-                mov threadRunning, 0
-                ; Signal the main window to update its button state
-                invoke PostMessageA, hMainWnd, 0113h, 99h, 0
-                jmp thread_exit
-            .endif
+            jnz no_limit_hit
+            mov threadRunning, 0
+            invoke PostMessageA, hMainWnd, WM_APP_STOP, 0, 0
+            jmp thread_exit
+        no_limit_hit:
         .endif
 
-        ; ---- advance target by one interval (no drift accumulation) ----
-        ; qpcTarget += qpcInterval  (64-bit add)
+        ; ---- pick the next interval (per-click random offset) ----
+        .if randomOffset != 0
+            invoke SetQpcInterval, baseInterval, randomOffset
+        .endif
+
+        ; ---- advance target; resync instead of bursting after a lag ----
+        invoke QueryPerformanceCounter, addr qpcNow
         mov eax, qpcTarget.LowPart
         add eax, qpcInterval.LowPart
+        mov edx, qpcTarget.HighPart
+        adc edx, qpcInterval.HighPart
+        cmp edx, qpcNow.HighPart
+        ja  store_target
+        jb  resync_target
+        cmp eax, qpcNow.LowPart
+        ja  store_target
+    resync_target:
+        mov eax, qpcNow.LowPart
+        add eax, qpcInterval.LowPart
+        mov edx, qpcNow.HighPart
+        adc edx, qpcInterval.HighPart
+    store_target:
         mov qpcTarget.LowPart, eax
-        mov eax, qpcTarget.HighPart
-        adc eax, qpcInterval.HighPart
-        mov qpcTarget.HighPart, eax
+        mov qpcTarget.HighPart, edx
 
     .endw
 
-    thread_exit:
+    jmp thread_exit
+
+input_failed:
+    mov threadRunning, 0
+    invoke PostMessageA, hMainWnd, WM_APP_STOP, 0, 0
+
+thread_exit:
+    xor eax, eax
     ret
 ClickThreadProc endp
 
 ; ---------------------------------------------------------------------------
-; StartClicking — MODIFIED
-;
-; Changes vs original:
-;   - Computes qpcInterval from baseInterval (ms) and QPC frequency
-;     instead of calling SetTimer.
-;   - Calls timeBeginPeriod(1) to set system timer resolution to 1 ms.
-;   - Spawns ClickThreadProc instead of relying on WM_TIMER.
+; StartClicking
 ; ---------------------------------------------------------------------------
-StartClicking proc USES ebx hWnd:DWORD
-    LOCAL vhh:DWORD, vmm:DWORD, vss:DWORD, vms:DWORD
+StartClicking proc hWnd:DWORD
     LOCAL interval_ms:DWORD
     LOCAL offset_ms:DWORD
-    .if isRunning == 0
+    .if isRunning == 0 && hClickThread == 0
 
         ; Read button/click type from combo boxes
         invoke SendDlgItemMessageA, hWnd, 1008, 0147h, 0, 0
+        cmp eax, 3
+        jb  btn_ok
+        xor eax, eax
+    btn_ok:
         mov mouseBtnIdx, eax
         invoke SendDlgItemMessageA, hWnd, 1009, 0147h, 0, 0
         mov clickType, eax
 
         ; Apply correct down/up flags for chosen mouse button
         mov edx, mouseBtnIdx
-        shl edx, 2
-        mov eax, [downFlags + edx]
+        movzx eax, byte ptr [downFlags + edx]
         mov inputDown.mi.dwFlags, eax
-        mov eax, [upFlags + edx]
+        add eax, eax
         mov inputUp.mi.dwFlags, eax
 
         ; Build baseInterval in milliseconds from HH:MM:SS:MS fields
         invoke GetDlgItemInt, hWnd, 1001, 0, 0
-        mov vhh, eax
-        invoke GetDlgItemInt, hWnd, 1002, 0, 0
-        mov vmm, eax
-        invoke GetDlgItemInt, hWnd, 1003, 0, 0
-        mov vss, eax
-        invoke GetDlgItemInt, hWnd, 1004, 0, 0
-        mov vms, eax
-        mov eax, vhh
+        cmp eax, 999
+        jbe hh_ok
+        mov eax, 999
+    hh_ok:
         imul eax, 3600000
-        mov baseInterval, eax
-        mov eax, vmm
+        mov interval_ms, eax
+        invoke GetDlgItemInt, hWnd, 1002, 0, 0
+        cmp eax, 999
+        jbe mm_ok
+        mov eax, 999
+    mm_ok:
         imul eax, 60000
-        add baseInterval, eax
-        mov eax, vss
+        add interval_ms, eax
+        invoke GetDlgItemInt, hWnd, 1003, 0, 0
+        cmp eax, 999
+        jbe ss_ok
+        mov eax, 999
+    ss_ok:
         imul eax, 1000
-        add baseInterval, eax
-        mov eax, vms
-        add baseInterval, eax
-        .if baseInterval == 0
-            mov baseInterval, 1
+        add interval_ms, eax
+        invoke GetDlgItemInt, hWnd, 1004, 0, 0
+        cmp eax, 999
+        jbe ms_ok
+        mov eax, 999
+    ms_ok:
+        add interval_ms, eax
+        mov eax, interval_ms
+        .if eax == 0
+            mov eax, 1
         .endif
+        mov baseInterval, eax
 
         ; Apply random offset only when the "Random offset" checkbox is ticked
         invoke SendDlgItemMessageA, hWnd, 1006, 00F0h, 0, 0 ; BM_GETCHECK
         .if eax == 1
             invoke GetDlgItemInt, hWnd, 1007, 0, 0
+            cmp eax, 1000000
+            jbe off_ok
+            mov eax, 1000000
+        off_ok:
             mov offset_ms, eax
         .else
             mov offset_ms, 0
         .endif
-        invoke GetRandomInterval, baseInterval, offset_ms
-        mov interval_ms, eax
 
-        ; ---- NEW: Convert interval_ms → QPC ticks ----
-        ; qpcInterval = (qpcFreq * interval_ms) / 1000
-        ; We need QPC frequency first
+        ; Seed PRNG and compute the initial interval in QPC ticks
         invoke QueryPerformanceFrequency, addr qpcFreq
+        invoke QueryPerformanceCounter, addr qpcNow
+        mov eax, qpcNow.LowPart
+        or  eax, 1
+        mov randState, eax
+        invoke SetQpcInterval, baseInterval, offset_ms
+        mov eax, offset_ms
+        mov randomOffset, eax
 
-        ; 64-bit multiply: freq.LowPart * interval_ms
-        ; For intervals ≥ 1 ms and freq ≈ 10 MHz, product fits in 64 bits
-        mov eax, qpcFreq.LowPart
-        mul interval_ms               ; edx:eax = freq.lo * interval_ms
-
-        ; Proper 64-bit divide by 1000 (a naive 32-bit div faults once the
-        ; quotient exceeds 2^32, e.g. long intervals at a 10 MHz QPC).
-        ;   quotient = (hi:lo) / 1000
-        ; First divide the high word to get the high half of the result,
-        ; then divide the low word (whose remainder is the true high digit).
-        mov ecx, 1000
-        mov ebx, eax                  ; save low word
-        mov eax, edx                  ; high word
-        xor edx, edx
-        div ecx
-        mov qpcDivHi, eax             ; high 32 bits of quotient
-        mov eax, ebx                  ; low word (remainder in edx is correct)
-        div ecx
-        mov qpcInterval.LowPart, eax
-        mov eax, qpcDivHi
-        mov qpcInterval.HighPart, eax
+        ; Guard against a zero-tick interval (e.g. QPF failure)
+        mov eax, qpcInterval.LowPart
+        or  eax, qpcInterval.HighPart
+        .if eax == 0
+            mov qpcInterval.LowPart, 1000
+        .endif
 
         ; Read click limit ("Repeat" radio = 1010; "Repeat until stopped" = 1012)
         invoke SendDlgItemMessageA, hWnd, 1010, 00F0h, 0, 0 ; BM_GETCHECK
@@ -546,68 +633,64 @@ StartClicking proc USES ebx hWnd:DWORD
             mov clicksLeft, 1
         .endif
 
-        ; Cache repeat / cursor-move radio states so the click thread never
-        ; has to SendMessage across threads on every click.
+        ; Cache repeat / cursor-move radio states
         invoke SendDlgItemMessageA, hWnd, 1014, 00F0h, 0, 0
         mov moveToPos, eax
 
-        ; Read target position
-        invoke GetDlgItemInt, hWnd, 1016, 0, 0
+        ; Read target position (signed for multi-monitor negative coords)
+        invoke GetDlgItemInt, hWnd, 1016, 0, 1
         mov targetX, eax
-        invoke GetDlgItemInt, hWnd, 1017, 0, 0
+        invoke GetDlgItemInt, hWnd, 1017, 0, 1
         mov targetY, eax
 
-        ; Update UI buttons
-        invoke GetDlgItem, hWnd, 1018
-        invoke EnableWindow, eax, 0
-        invoke GetDlgItem, hWnd, 1019
-        invoke EnableWindow, eax, 1
-
-        mov isRunning, 1
-
-        ; ---- NEW: set 1 ms system timer resolution ----
-        ; This is the "trick you heard about" — without it Windows sleeps
-        ; in 15.6 ms chunks even if you ask for 1 ms.
+        ; ---- set 1 ms system timer resolution ----
         invoke timeBeginPeriod, 1
 
-        ; ---- NEW: spawn the click thread ----
+        ; ---- spawn the click thread ----
         mov threadRunning, 1
-        invoke CreateThread, 0, 0, offset ClickThreadProc, hWnd, 0, 0
+        invoke CreateThread, 0, 0, offset ClickThreadProc, 0, 0, 0
         mov hClickThread, eax
+        .if eax == 0
+            mov threadRunning, 0
+            invoke timeEndPeriod, 1
+            invoke MessageBoxA, hWnd, addr errThread, addr errCap, 30h
+        .else
+            mov isRunning, 1
+            ; Update UI buttons
+            invoke GetDlgItem, hWnd, 1018
+            invoke EnableWindow, eax, 0
+            invoke GetDlgItem, hWnd, 1019
+            invoke EnableWindow, eax, 1
+        .endif
 
     .endif
     ret
 StartClicking endp
 
 ; ---------------------------------------------------------------------------
-; StopClicking — MODIFIED
-;
-; Changes vs original:
-;   - Signals thread to stop via threadRunning flag.
-;   - Waits for thread to exit cleanly (500 ms timeout).
-;   - Closes thread handle and restores timer resolution.
-;   - No longer calls KillTimer (timer 1 is not used anymore).
+; StopClicking
 ; ---------------------------------------------------------------------------
 StopClicking proc hWnd:DWORD
     .if isRunning == 1
-        mov isRunning, 0
-
-        ; ---- NEW: signal thread and wait for it ----
+        ; ---- signal thread and wait for it ----
         mov threadRunning, 0
         .if hClickThread != 0
             invoke WaitForSingleObject, hClickThread, 500
-            invoke CloseHandle, hClickThread
-            mov hClickThread, 0
+            .if eax == 0
+                invoke CloseHandle, hClickThread
+                mov hClickThread, 0
+            .endif
         .endif
 
-        ; ---- NEW: restore system timer resolution ----
-        invoke timeEndPeriod, 1
-
-        ; Update UI buttons
-        invoke GetDlgItem, hWnd, 1018
-        invoke EnableWindow, eax, 1
-        invoke GetDlgItem, hWnd, 1019
-        invoke EnableWindow, eax, 0
+        .if hClickThread == 0
+            mov isRunning, 0
+            invoke timeEndPeriod, 1
+            ; Update UI buttons
+            invoke GetDlgItem, hWnd, 1018
+            invoke EnableWindow, eax, 1
+            invoke GetDlgItem, hWnd, 1019
+            invoke EnableWindow, eax, 0
+        .endif
     .endif
     ret
 StopClicking endp
@@ -622,7 +705,7 @@ StopClicking endp
 ;     the click-limit count reaches zero.
 ;   - All other logic unchanged.
 ; ---------------------------------------------------------------------------
-DlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
+DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
     .if uMsg == 0110h ; WM_INITDIALOG
         mov eax, hWnd
         mov hMainWnd, eax
@@ -637,32 +720,40 @@ DlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         invoke SetDlgItemInt, hWnd, 1011, 1, 0
         invoke SendDlgItemMessageA, hWnd, 1012, 00F1h, 1, 0
         invoke SendDlgItemMessageA, hWnd, 1013, 00F1h, 1, 0
-        invoke SendDlgItemMessageA, hWnd, 1008, 0143h, 0, offset cbLeft
-        invoke SendDlgItemMessageA, hWnd, 1008, 0143h, 0, offset cbRight
-        invoke SendDlgItemMessageA, hWnd, 1008, 0143h, 0, offset cbMiddle
+        mov esi, offset cbTable
+        mov edi, CB_COUNT
+    dlg_cb_loop:
+        invoke SendDlgItemMessageA, hWnd, dword ptr [esi], 0143h, 0, dword ptr [esi+4]
+        add esi, 8
+        dec edi
+        jnz dlg_cb_loop
         invoke SendDlgItemMessageA, hWnd, 1008, 014Eh, 0, 0
-        invoke SendDlgItemMessageA, hWnd, 1009, 0143h, 0, offset cbSingle
-        invoke SendDlgItemMessageA, hWnd, 1009, 0143h, 0, offset cbDouble
         invoke SendDlgItemMessageA, hWnd, 1009, 014Eh, 0, 0
 
     .elseif uMsg == 0111h ; WM_COMMAND
-        mov eax, wParam
-        and eax, 0FFFFh
+        movzx eax, word ptr wParam
         .if eax == 1005
             invoke MessageBoxA, hWnd, addr infoMsg, addr infoCap, 40h
         .elseif eax == 1015
-            mov isPicking, 1
-            invoke CreateWindowExA, 88h, addr szStatic, 0, 90800001h, 0, 0, 100, 20, 0, 0, hInstance, 0
-            mov hToolTip, eax
-            invoke SetTimer, hWnd, 2, 15, 0
-            invoke SetWindowsHookExA, 14, offset MouseProc, hInstance, 0
-            mov hMouseHook, eax
+            .if isPicking == 0
+                mov isPicking, 1
+                invoke CreateWindowExA, 88h, addr szStatic, 0, 90800001h, 0, 0, 100, 20, 0, 0, hInstance, 0
+                mov hToolTip, eax
+                invoke SetTimer, hWnd, 2, 15, 0
+                invoke SetWindowsHookExA, 14, offset MouseProc, hInstance, 0
+                mov hMouseHook, eax
+            .endif
         .elseif eax == 1020
+            mov eax, currentHotKeyCode
+            mov savedHotKey, eax
             invoke DialogBoxParamA, hInstance, 200, hWnd, offset HotkeyDlgProc, 0
             .if eax == 1
                 invoke UnregisterHotKey, hWnd, 1
                 invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
                 invoke UpdateMainButtons, hWnd
+            .else
+                mov eax, savedHotKey
+                mov currentHotKeyCode, eax
             .endif
         .elseif eax == 1021
             invoke DialogBoxParamA, hInstance, 300, hWnd, offset AboutDlgProc, 0
@@ -680,19 +771,14 @@ DlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         .endif
         invoke UpdateMainButtons, hWnd
 
-    .elseif uMsg == 0113h ; WM_TIMER (also reused for thread→UI stop signal)
-        .if wParam == 99h
-            ; ---- NEW: click limit reached, thread already stopped itself ----
-            ; Just update the UI from the main thread (safe)
-            invoke StopClicking, hWnd
-
-        .elseif wParam == 2
-            ; ---- Tooltip position-update timer (pick mode) — unchanged ----
+    .elseif uMsg == 0113h ; WM_TIMER
+        .if wParam == 2
+            ; ---- Tooltip position-update timer (pick mode) ----
             invoke GetCursorPos, addr pt
             mov eax, pt.x
             mov ecx, pt.y
             invoke wsprintfA, addr coordStr, addr fmtStr, eax, ecx
-            invoke SetWindowTextA, hToolTip, addr coordStr
+            invoke SendMessageA, hToolTip, 0Ch, 0, addr coordStr
             mov eax, pt.x
             add eax, 15
             mov ecx, pt.y
@@ -711,10 +797,21 @@ DlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
                 mov hMouseHook, 0
             skip_esc:
         .endif
-        ; NOTE: wParam==1 (old click timer) is intentionally not handled here.
-        ; Clicking is now driven entirely by ClickThreadProc.
+
+    .elseif uMsg == WM_APP_STOP
+        invoke StopClicking, hWnd
 
     .elseif uMsg == 0010h ; WM_CLOSE
+        .if hMouseHook != 0
+            invoke UnhookWindowsHookEx, hMouseHook
+            mov hMouseHook, 0
+        .endif
+        .if hToolTip != 0
+            invoke DestroyWindow, hToolTip
+            mov hToolTip, 0
+        .endif
+        mov isPicking, 0
+        invoke KillTimer, hWnd, 2
         invoke StopClicking, hWnd   ; ensures thread is joined before exit
         invoke SaveSettings, hWnd
         invoke UnregisterHotKey, hWnd, 1
