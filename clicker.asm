@@ -109,9 +109,9 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     infoMsg    db "Random offset varies the delay between clicks to mimic human behavior.", 0
     infoCap    db "Info", 0
     errCap     db "Error", 0
-    errThread  db "Could not start the click thread.", 0
-    aboutCap   db "About OP Auto Clicker", 0
-    aboutMsg   db "OP Assem Auto Clicker APP_VERSION_TOKEN", 13, 10, "Built with Assembly", 13, 10, "Credits: KDRN", 0
+    errThread  db "Click thread failed.", 0
+    aboutCap   db "About", 0
+    aboutMsg   db "OP Assem Auto Clicker APP_VERSION_TOKEN", 13, 10, "Credits: KDRN", 0
     szStatic   db "STATIC", 0
     fmtStr     db "X: %d, Y: %d", 13, 10, "Click to Pick", 0
     fmtInt     db "%d", 0
@@ -131,7 +131,7 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     keyMS      db "MS", 0
     keyOffset  db "Offset", 0
     keyHK      db "Hotkey", 0
-    keyRand    db "RandOffset", 0
+    keyRand    db "Rand", 0
 
     ; Table-driven settings: control ID, INI key, load default
     cfgTable  dd 1001, offset keyHH, 0
@@ -147,34 +147,7 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
               dd 1009, offset cbDouble
 
     downFlags  db 0002h, 0008h, 0020h
-
-    isRunning         dd 0
     currentHotKeyCode dd 75h
-    savedHotKey       dd 0
-    waitingForKey     dd 0
-    moveToPos         dd 0        ; cached: move cursor to target each click?
-    limitClicks       dd 0        ; cached: repeat-N-times mode active?
-    randomOffset      dd 0        ; cached random offset range (ms)
-    randState         dd 0        ; xorshift32 PRNG state
-    hInstance  dd 0
-    hMainWnd   dd 0
-    hHotkeyDlg dd 0
-    isPicking  dd 0
-    hMouseHook dd 0
-    hKbHook    dd 0
-    hToolTip   dd 0
-    baseInterval dd 0
-
-    ; NEW: thread control
-    hClickThread  dd 0
-    threadRunning dd 0
-
-    ; NEW: QPC state (declared in .data so thread can access them)
-    qpcFreq    LARGE_INTEGER <0, 0>
-    qpcTarget  LARGE_INTEGER <0, 0>
-    qpcNow     LARGE_INTEGER <0, 0>
-    ; interval in QPC ticks between clicks (computed at start)
-    qpcInterval LARGE_INTEGER <0, 0>
 
 .data?
     pt           POINT <>
@@ -187,6 +160,29 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     targetY      dd ?
     clickType    dd ?
     mouseBtnIdx  dd ?
+
+    isRunning    dd ?
+    savedHotKey  dd ?
+    waitingForKey dd ?
+    moveToPos    dd ?        ; cached: move cursor to target each click?
+    limitClicks  dd ?        ; cached: repeat-N-times mode active?
+    randomOffset dd ?        ; cached random offset range (ms)
+    randState    dd ?        ; xorshift32 PRNG state
+    hInstance    dd ?
+    hMainWnd     dd ?
+    hHotkeyDlg   dd ?
+    isPicking    dd ?
+    hMouseHook   dd ?
+    hKbHook      dd ?
+    hToolTip     dd ?
+    baseInterval dd ?
+    hClickThread dd ?
+    threadRunning dd ?
+
+    qpcFreq      LARGE_INTEGER <>
+    qpcTarget    LARGE_INTEGER <>
+    qpcNow       LARGE_INTEGER <>
+    qpcInterval  LARGE_INTEGER <>
 
 .code
 start:
@@ -232,7 +228,8 @@ SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
 
     ; ms -> QPC ticks: (ms * qpcFreq) / 1000 (split 64/32 divide)
     mul qpcFreq.LowPart
-    mov ecx, 1000
+    push 1000
+    pop  ecx
     mov ebx, eax
     mov eax, edx
     xor edx, edx
@@ -251,7 +248,8 @@ SetQpcInterval endp
 ; ---------------------------------------------------------------------------
 LoadSettings proc USES esi edi hWnd:DWORD
     mov esi, offset cfgTable
-    mov edi, CFG_COUNT
+    push CFG_COUNT
+    pop  edi
 ls_loop:
     invoke GetPrivateProfileIntA, addr secMain, dword ptr [esi+4], dword ptr [esi+8], addr iniFile
     invoke SetDlgItemInt, hWnd, dword ptr [esi], eax, 0
@@ -267,7 +265,8 @@ LoadSettings endp
 
 SaveSettings proc USES esi edi hWnd:DWORD
     mov esi, offset cfgTable
-    mov edi, CFG_COUNT
+    push CFG_COUNT
+    pop  edi
 ss_loop:
     invoke GetDlgItemInt, hWnd, dword ptr [esi], 0, 0
     invoke wsprintfA, addr tempBuf, addr fmtInt, eax
@@ -410,7 +409,8 @@ ClickThreadProc proc param:DWORD
     ; 2 ms in QPC ticks = qpcFreq / 500
     mov eax, qpcFreq.LowPart
     xor edx, edx
-    mov ecx, 500
+    push 500
+    pop  ecx
     div ecx
     mov spinTicks, eax
 
@@ -602,13 +602,6 @@ StartClicking proc hWnd:DWORD
         mov eax, offset_ms
         mov randomOffset, eax
 
-        ; Guard against a zero-tick interval (e.g. QPF failure)
-        mov eax, qpcInterval.LowPart
-        or  eax, qpcInterval.HighPart
-        .if eax == 0
-            mov qpcInterval.LowPart, 1000
-        .endif
-
         ; Read click limit ("Repeat" radio = 1010; "Repeat until stopped" = 1012)
         invoke SendDlgItemMessageA, hWnd, 1010, 00F0h, 0, 0 ; BM_GETCHECK
         mov limitClicks, eax
@@ -706,7 +699,8 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         invoke SendDlgItemMessageA, hWnd, 1012, 00F1h, 1, 0
         invoke SendDlgItemMessageA, hWnd, 1013, 00F1h, 1, 0
         mov esi, offset cbTable
-        mov edi, CB_COUNT
+        push CB_COUNT
+        pop  edi
     dlg_cb_loop:
         invoke SendDlgItemMessageA, hWnd, dword ptr [esi], 0143h, 0, dword ptr [esi+4]
         add esi, 8
