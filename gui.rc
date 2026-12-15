@@ -76,17 +76,6 @@ BEGIN
     PUSHBUTTON      "Cancel", 2, 100, 50, 50, 14
 END
 
-300 DIALOGEX 0, 0, 160, 100
-STYLE DS_MODALFRAME | WS_CAPTION | WS_SYSMENU | WS_VISIBLE | DS_CENTER
-CAPTION "About OP Auto Clicker"
-FONT 8, "MS Sans Serif"
-BEGIN
-    CTEXT           "OP Assem Auto Clicker APP_VERSION_TOKEN", -1, 10, 15, 140, 10
-    CTEXT           "Built with Assembly", -1, 10, 30, 140, 10
-    CTEXT           "Credits: KDRN", -1, 10, 45, 140, 10
-    DEFPUSHBUTTON   "Close", 1, 55, 70, 50, 14
-END
-
 1 VERSIONINFO
 FILEVERSION 0,1,0,0
 PRODUCTVERSION 0,1,0,0

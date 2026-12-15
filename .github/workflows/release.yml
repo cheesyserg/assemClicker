@@ -31,6 +31,7 @@ jobs:
           $version = "0.0.${{ github.run_number }}"
           # Replace placeholder in the resource file
           (Get-Content gui.rc) -replace 'APP_VERSION_TOKEN', $version | Set-Content gui.rc
+          (Get-Content clicker.asm) -replace 'APP_VERSION_TOKEN', $version | Set-Content clicker.asm
           echo "Building version: $version"
           echo "APP_VERSION=$version" >> $env:GITHUB_ENV
 

@@ -80,7 +80,6 @@ PostMessageA              PROTO :DWORD, :DWORD, :DWORD, :DWORD
 Sleep                     PROTO :DWORD
 
 DlgProc         PROTO :DWORD, :DWORD, :DWORD, :DWORD
-AboutDlgProc    PROTO :DWORD, :DWORD, :DWORD, :DWORD
 HotkeyDlgProc  PROTO :DWORD, :DWORD, :DWORD, :DWORD
 MouseProc       PROTO :DWORD, :DWORD, :DWORD
 KbProc          PROTO :DWORD, :DWORD, :DWORD
@@ -111,6 +110,8 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     infoCap    db "Info", 0
     errCap     db "Error", 0
     errThread  db "Could not start the click thread.", 0
+    aboutCap   db "About OP Auto Clicker", 0
+    aboutMsg   db "OP Assem Auto Clicker APP_VERSION_TOKEN", 13, 10, "Built with Assembly", 13, 10, "Credits: KDRN", 0
     szStatic   db "STATIC", 0
     fmtStr     db "X: %d, Y: %d", 13, 10, "Click to Pick", 0
     fmtInt     db "%d", 0
@@ -305,23 +306,7 @@ UpdateMainButtons proc hWnd:DWORD
 UpdateMainButtons endp
 
 ; ---------------------------------------------------------------------------
-; AboutDlgProc — unchanged
-; ---------------------------------------------------------------------------
-AboutDlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
-    .if uMsg == 0111h
-        movzx eax, word ptr wParam
-        .if eax == 1 || eax == 2
-            invoke EndDialog, hWnd, 0
-        .endif
-    .elseif uMsg == 0010h
-        invoke EndDialog, hWnd, 0
-    .endif
-    xor eax, eax
-    ret
-AboutDlgProc endp
-
-; ---------------------------------------------------------------------------
-; KbProc — unchanged
+; KbProc
 ; ---------------------------------------------------------------------------
 KbProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
     .if nCode == 0 && (wParam == 0100h || wParam == 0104h)
@@ -756,7 +741,7 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
                 mov currentHotKeyCode, eax
             .endif
         .elseif eax == 1021
-            invoke DialogBoxParamA, hInstance, 300, hWnd, offset AboutDlgProc, 0
+            invoke MessageBoxA, hWnd, addr aboutMsg, addr aboutCap, 40h
         .elseif eax == 1018
             invoke StartClicking, hWnd
         .elseif eax == 1019
