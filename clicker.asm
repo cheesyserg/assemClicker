@@ -208,8 +208,7 @@ SetQpcInterval proc base:DWORD, offsetRange:DWORD
     mov eax, base
     .if offsetRange != 0
         ; 32-bit LCG PRNG
-        mov eax, randState
-        imul eax, eax, 109
+        imul eax, dword ptr [randState], 109
         add eax, 101
         mov randState, eax
         xor edx, edx
@@ -401,8 +400,7 @@ MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
     invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
     invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
     call StopPicking
-    push 1
-    pop eax
+    inc eax
     ret
 mp_pass:
     invoke CallNextHookEx, hMouseHook, nCode, wParam, lParam
@@ -737,9 +735,10 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
 
     .elseif uMsg == 0111h ; WM_COMMAND
         movzx eax, word ptr wParam
-        .if eax == 1005
+        sub ax, 1000
+        .if eax == 5
             invoke MessageBoxA, hWnd, addr infoMsg, addr infoCap, 40h
-        .elseif eax == 1015
+        .elseif eax == 15
             .if isPicking == 0
                 xor eax, eax
                 inc eax
@@ -750,23 +749,25 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
                 invoke SetWindowsHookExA, 14, offset MouseProc, hInstance, 0
                 mov hMouseHook, eax
             .endif
-        .elseif eax == 1020
+        .elseif eax == 20
             mov eax, currentHotKeyCode
             mov savedHotKey, eax
             invoke DialogBoxParamA, hInstance, 200, hWnd, offset HotkeyDlgProc, 0
-            .if eax == 1
-                invoke UnregisterHotKey, hWnd, 1
-                invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
-                invoke UpdateMainButtons, hWnd
-            .else
-                mov eax, savedHotKey
-                mov currentHotKeyCode, eax
-            .endif
-        .elseif eax == 1021
+            dec eax
+            jnz dlg_hotkey_cancel
+            invoke UnregisterHotKey, hWnd, 1
+            invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
+            invoke UpdateMainButtons, hWnd
+            jmp dlg_hotkey_done
+        dlg_hotkey_cancel:
+            mov eax, savedHotKey
+            mov currentHotKeyCode, eax
+        dlg_hotkey_done:
+        .elseif eax == 21
             invoke MessageBoxA, hWnd, addr aboutMsg, addr aboutCap, 40h
-        .elseif eax == 1018
+        .elseif eax == 18
             invoke StartClicking, hWnd
-        .elseif eax == 1019
+        .elseif eax == 19
             invoke StopClicking, hWnd
         .endif
 
