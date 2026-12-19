@@ -46,15 +46,20 @@ jobs:
           $exe = Get-Item clicker.exe
           "clicker.exe: $($exe.Length) bytes" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
           "--- Object sections ---" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-          dumpbin /headers clicker.obj | Select-String 'SECTION HEADER|name$|size of raw data' |
+          dumpbin /headers clicker.obj | Select-String 'SECTION HEADER|name$|virtual size|virtual address|size of raw data' |
             ForEach-Object { $_.Line.Trim() } | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
           "--- Executable sections ---" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-          dumpbin /headers clicker.exe | Select-String 'SECTION HEADER|name$|size of raw data' |
+          dumpbin /headers clicker.exe | Select-String 'SECTION HEADER|name$|virtual size|virtual address|size of raw data|section contains' |
             ForEach-Object { $_.Line.Trim() } | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          "--- Imports ---" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          dumpbin /imports clicker.exe | ForEach-Object { $_.Trim() } | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
 
       - name: Upload clicker.exe
         uses: actions/upload-artifact@v4
         with:
           name: clicker-x86-${{ github.run_number }}
-          path: clicker.exe
+          path: |
+            clicker.exe
+            clicker.obj
+            gui.res
           if-no-files-found: error
