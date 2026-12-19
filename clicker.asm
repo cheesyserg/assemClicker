@@ -299,26 +299,35 @@ UpdateMainButtons endp
 ; KbProc
 ; ---------------------------------------------------------------------------
 KbProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
-    .if nCode == 0 && (wParam == 0100h || wParam == 0104h)
-        .if waitingForKey == 1
-            mov edx, lParam
-            mov eax, [edx]
-            .if eax == 10h || eax == 11h || eax == 12h
-                mov eax, 1
-                ret
-            .endif
-            mov currentHotKeyCode, eax
-            call GetHotkeyName
-            invoke SetDlgItemTextA, hHotkeyDlg, 2002, addr szKeyName
-            mov waitingForKey, 0
-            invoke UnhookWindowsHookEx, hKbHook
-            mov hKbHook, 0
-            invoke GetDlgItem, hHotkeyDlg, 1
-            invoke SetFocus, eax
-            mov eax, 1
-            ret
-        .endif
-    .endif
+    cmp nCode, 0
+    jne kb_pass
+    mov eax, wParam
+    cmp eax, 0100h
+    je  kb_check
+    cmp eax, 0104h
+    jne kb_pass
+kb_check:
+    cmp waitingForKey, 1
+    jne kb_pass
+    mov edx, lParam
+    mov eax, [edx]
+    cmp eax, 10h
+    jb  kb_accept
+    cmp eax, 12h
+    jbe kb_swallow
+kb_accept:
+    mov currentHotKeyCode, eax
+    call GetHotkeyName
+    invoke SetDlgItemTextA, hHotkeyDlg, 2002, addr szKeyName
+    mov waitingForKey, 0
+    invoke UnhookWindowsHookEx, hKbHook
+    mov hKbHook, 0
+    invoke GetDlgItem, hHotkeyDlg, 1
+    invoke SetFocus, eax
+kb_swallow:
+    mov eax, 1
+    ret
+kb_pass:
     invoke CallNextHookEx, hKbHook, nCode, wParam, lParam
     ret
 KbProc endp
@@ -357,20 +366,25 @@ SetRunButtons endp
 ; MouseProc — unchanged
 ; ---------------------------------------------------------------------------
 MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
-    .if nCode == 0 && wParam == 0201h && isPicking == 1
-        mov edx, lParam
-        mov eax, [edx]
-        mov ecx, [edx+4]
-        mov targetX, eax
-        mov targetY, ecx
-        invoke SetDlgItemInt, hMainWnd, 1016, targetX, 1
-        invoke SetDlgItemInt, hMainWnd, 1017, targetY, 1
-        invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
-        invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
-        call StopPicking
-        mov eax, 1
-        ret
-    .endif
+    cmp nCode, 0
+    jne mp_pass
+    cmp wParam, 0201h
+    jne mp_pass
+    cmp isPicking, 1
+    jne mp_pass
+    mov edx, lParam
+    mov eax, [edx]
+    mov ecx, [edx+4]
+    mov targetX, eax
+    mov targetY, ecx
+    invoke SetDlgItemInt, hMainWnd, 1016, targetX, 1
+    invoke SetDlgItemInt, hMainWnd, 1017, targetY, 1
+    invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
+    invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
+    call StopPicking
+    mov eax, 1
+    ret
+mp_pass:
     invoke CallNextHookEx, hMouseHook, nCode, wParam, lParam
     ret
 MouseProc endp
@@ -379,33 +393,45 @@ MouseProc endp
 ; HotkeyDlgProc — unchanged
 ; ---------------------------------------------------------------------------
 HotkeyDlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
-    .if uMsg == 0110h
-        mov eax, hWnd
-        mov hHotkeyDlg, eax
-        mov waitingForKey, 0
-        call GetHotkeyName
-        invoke SetDlgItemTextA, hWnd, 2002, addr szKeyName
-    .elseif uMsg == 0111h
-        movzx eax, word ptr wParam
-        .if eax == 2001
-            .if hKbHook == 0
-                mov waitingForKey, 1
-                invoke SetDlgItemTextA, hWnd, 2002, addr szPressAKey
-                invoke SetWindowsHookExA, 13, offset KbProc, hInstance, 0
-                mov hKbHook, eax
-                .if eax == 0
-                    mov waitingForKey, 0
-                .endif
-            .endif
-        .elseif eax == 1 || eax == 2
-            mov waitingForKey, 0
-            .if hKbHook != 0
-                invoke UnhookWindowsHookEx, hKbHook
-                mov hKbHook, 0
-            .endif
-            invoke EndDialog, hWnd, eax
-        .endif
-    .endif
+    mov eax, uMsg
+    cmp eax, 0110h
+    je  hk_init
+    cmp eax, 0111h
+    jne hk_ret
+    movzx eax, word ptr wParam
+    cmp eax, 2001
+    je  hk_arm
+    cmp eax, 1
+    je  hk_end
+    cmp eax, 2
+    jne hk_ret
+hk_end:
+    mov waitingForKey, 0
+    cmp hKbHook, 0
+    je  hk_close
+    invoke UnhookWindowsHookEx, hKbHook
+    mov hKbHook, 0
+hk_close:
+    invoke EndDialog, hWnd, eax
+    jmp hk_ret
+hk_arm:
+    cmp hKbHook, 0
+    jne hk_ret
+    mov waitingForKey, 1
+    invoke SetDlgItemTextA, hWnd, 2002, addr szPressAKey
+    invoke SetWindowsHookExA, 13, offset KbProc, hInstance, 0
+    mov hKbHook, eax
+    test eax, eax
+    jnz hk_ret
+    mov waitingForKey, 0
+    jmp hk_ret
+hk_init:
+    mov eax, hWnd
+    mov hHotkeyDlg, eax
+    mov waitingForKey, 0
+    call GetHotkeyName
+    invoke SetDlgItemTextA, hWnd, 2002, addr szKeyName
+hk_ret:
     xor eax, eax
     ret
 HotkeyDlgProc endp
@@ -518,7 +544,9 @@ ClickThreadProc endp
 StartClicking proc hWnd:DWORD
     LOCAL interval_ms:DWORD
     LOCAL offset_ms:DWORD
-    .if isRunning == 0 && hClickThread == 0
+    mov eax, isRunning
+    or  eax, hClickThread
+    jnz start_ret
 
         ; Read button/click type from combo boxes
         invoke SendDlgItemMessageA, hWnd, 1008, 0147h, 0, 0
@@ -632,7 +660,7 @@ StartClicking proc hWnd:DWORD
             invoke SetRunButtons, hWnd, 1
         .endif
 
-    .endif
+start_ret:
     ret
 StartClicking endp
 
@@ -640,24 +668,22 @@ StartClicking endp
 ; StopClicking
 ; ---------------------------------------------------------------------------
 StopClicking proc hWnd:DWORD
-    .if isRunning == 1
-        ; ---- signal thread and wait for it ----
-        mov threadRunning, 0
-        .if hClickThread != 0
-            invoke WaitForSingleObject, hClickThread, 500
-            .if eax == 0
-                invoke CloseHandle, hClickThread
-                mov hClickThread, 0
-            .endif
-        .endif
-
-        .if hClickThread == 0
-            mov isRunning, 0
-            invoke timeEndPeriod, 1
-            ; Update UI buttons
-            invoke SetRunButtons, hWnd, 0
-        .endif
-    .endif
+    cmp isRunning, 1
+    jne sc_out
+    mov threadRunning, 0
+    mov eax, hClickThread
+    test eax, eax
+    jz  sc_joined
+    invoke WaitForSingleObject, hClickThread, 500
+    test eax, eax
+    jnz sc_out
+    invoke CloseHandle, hClickThread
+    mov hClickThread, 0
+sc_joined:
+    mov isRunning, 0
+    invoke timeEndPeriod, 1
+    invoke SetRunButtons, hWnd, 0
+sc_out:
     ret
 StopClicking endp
 
