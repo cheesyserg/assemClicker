@@ -9,7 +9,7 @@ if errorlevel 1 exit /b 1
 
 echo Assembling...
 if exist clicker.obj del /q clicker.obj
-ml.exe /nologo /c /coff /Fl clicker.asm
+ml.exe /nologo /c /coff clicker.asm
 if errorlevel 1 exit /b 1
 
 echo Linking with size optimizations...

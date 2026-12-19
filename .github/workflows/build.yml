@@ -58,9 +58,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: clicker-x86-${{ github.run_number }}
-          path: |
-            clicker.exe
-            clicker.obj
-            gui.res
-            clicker.lst
+          path: clicker.exe
           if-no-files-found: error
