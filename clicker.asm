@@ -198,17 +198,10 @@ start:
 SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
     LOCAL hiQ:DWORD
 
-    ; xorshift32 PRNG
+    ; 32-bit LCG PRNG
     mov eax, randState
-    mov ecx, eax
-    shl ecx, 13
-    xor eax, ecx
-    mov ecx, eax
-    shr ecx, 17
-    xor eax, ecx
-    mov ecx, eax
-    shl ecx, 5
-    xor eax, ecx
+    imul eax, eax, 1664525
+    add eax, 1013904223
     mov randState, eax
 
     .if offsetRange != 0
@@ -417,101 +410,79 @@ ClickThreadProc proc param:DWORD
     ; Snap starting target = now
     invoke QueryPerformanceCounter, addr qpcTarget
 
-    .while threadRunning == 1
+wait_loop:
+    .if threadRunning == 0
+        jmp thread_exit
+    .endif
 
-    wait_loop:
-        .if threadRunning == 0
-            jmp thread_exit
-        .endif
+    invoke QueryPerformanceCounter, addr qpcNow
+    ; remaining = qpcTarget - qpcNow (64-bit)
+    mov eax, qpcTarget.LowPart
+    sub eax, qpcNow.LowPart
+    mov edx, qpcTarget.HighPart
+    sbb edx, qpcNow.HighPart
+    js  wait_done          ; target already passed
+    jnz do_sleep           ; far in future -> coarse sleep
+    cmp eax, spinTicks
+    ja  do_sleep           ; > 2 ms left -> sleep
+    jmp wait_loop          ; <= 2 ms left -> spin
 
-        invoke QueryPerformanceCounter, addr qpcNow
-        ; remaining = qpcTarget - qpcNow (64-bit)
-        mov eax, qpcTarget.LowPart
-        sub eax, qpcNow.LowPart
-        mov edx, qpcTarget.HighPart
-        sbb edx, qpcNow.HighPart
-        test edx, edx
-        js  wait_done          ; target already passed
-        jnz do_sleep           ; far in future -> coarse sleep
-        cmp eax, spinTicks
-        jbe fine_spin          ; <= 2 ms left -> spin for accuracy
+do_sleep:
+    invoke Sleep, 1
+    jmp wait_loop
 
-    do_sleep:
-        invoke Sleep, 1
-        jmp wait_loop
+wait_done:
 
-    fine_spin:
-        .if threadRunning == 0
-            jmp thread_exit
-        .endif
-        invoke QueryPerformanceCounter, addr qpcNow
-        mov eax, qpcNow.HighPart
-        cmp eax, qpcTarget.HighPart
-        ja  wait_done
-        jb  fine_spin
-        mov eax, qpcNow.LowPart
-        cmp eax, qpcTarget.LowPart
-        jb  fine_spin
+    ; ---- optional: move cursor to target position ----
+    .if moveToPos == 1
+        invoke SetCursorPos, targetX, targetY
+    .endif
 
-    wait_done:
+    ; ---- fire click: down + up in ONE SendInput call (2 events) ----
+    invoke SendInput, 2, addr inputDown, sizeof INPUT
+    test eax, eax
+    jz  stop_now
 
-        ; ---- optional: move cursor to target position ----
-        .if moveToPos == 1
-            invoke SetCursorPos, targetX, targetY
-        .endif
-
-        ; ---- fire click: down + up in ONE SendInput call (2 events) ----
+    ; ---- double-click: fire a second pair if clickType == 1 ----
+    .if clickType == 1
         invoke SendInput, 2, addr inputDown, sizeof INPUT
         test eax, eax
-        jz  input_failed
+        jz  stop_now
+    .endif
 
-        ; ---- double-click: fire a second pair if clickType == 1 ----
-        .if clickType == 1
-            invoke SendInput, 2, addr inputDown, sizeof INPUT
-            test eax, eax
-            jz  input_failed
-        .endif
+    ; ---- decrement click counter if limited clicks mode ----
+    .if limitClicks == 1
+        dec clicksLeft
+        jz  stop_now
+    .endif
 
-        ; ---- decrement click counter if limited clicks mode ----
-        .if limitClicks == 1
-            dec clicksLeft
-            jnz no_limit_hit
-            mov threadRunning, 0
-            invoke PostMessageA, hMainWnd, WM_APP_STOP, 0, 0
-            jmp thread_exit
-        no_limit_hit:
-        .endif
+    ; ---- pick the next interval (per-click random offset) ----
+    .if randomOffset != 0
+        invoke SetQpcInterval, baseInterval, randomOffset
+    .endif
 
-        ; ---- pick the next interval (per-click random offset) ----
-        .if randomOffset != 0
-            invoke SetQpcInterval, baseInterval, randomOffset
-        .endif
+    ; ---- advance target; resync instead of bursting after a lag ----
+    invoke QueryPerformanceCounter, addr qpcNow
+    mov eax, qpcTarget.LowPart
+    add eax, qpcInterval.LowPart
+    mov edx, qpcTarget.HighPart
+    adc edx, qpcInterval.HighPart
+    cmp edx, qpcNow.HighPart
+    ja  store_target
+    jb  resync_target
+    cmp eax, qpcNow.LowPart
+    ja  store_target
+resync_target:
+    mov eax, qpcNow.LowPart
+    add eax, qpcInterval.LowPart
+    mov edx, qpcNow.HighPart
+    adc edx, qpcInterval.HighPart
+store_target:
+    mov qpcTarget.LowPart, eax
+    mov qpcTarget.HighPart, edx
+    jmp wait_loop
 
-        ; ---- advance target; resync instead of bursting after a lag ----
-        invoke QueryPerformanceCounter, addr qpcNow
-        mov eax, qpcTarget.LowPart
-        add eax, qpcInterval.LowPart
-        mov edx, qpcTarget.HighPart
-        adc edx, qpcInterval.HighPart
-        cmp edx, qpcNow.HighPart
-        ja  store_target
-        jb  resync_target
-        cmp eax, qpcNow.LowPart
-        ja  store_target
-    resync_target:
-        mov eax, qpcNow.LowPart
-        add eax, qpcInterval.LowPart
-        mov edx, qpcNow.HighPart
-        adc edx, qpcInterval.HighPart
-    store_target:
-        mov qpcTarget.LowPart, eax
-        mov qpcTarget.HighPart, edx
-
-    .endw
-
-    jmp thread_exit
-
-input_failed:
+stop_now:
     mov threadRunning, 0
     invoke PostMessageA, hMainWnd, WM_APP_STOP, 0, 0
 
@@ -574,9 +545,10 @@ StartClicking proc hWnd:DWORD
     ms_ok:
         add interval_ms, eax
         mov eax, interval_ms
-        .if eax == 0
-            mov eax, 1
-        .endif
+        test eax, eax
+        jnz base_ok
+        inc eax
+    base_ok:
         mov baseInterval, eax
 
         ; Apply random offset only when the "Random offset" checkbox is ticked
@@ -606,10 +578,11 @@ StartClicking proc hWnd:DWORD
         invoke SendDlgItemMessageA, hWnd, 1010, 00F0h, 0, 0 ; BM_GETCHECK
         mov limitClicks, eax
         invoke GetDlgItemInt, hWnd, 1011, 0, 0
+        test eax, eax
+        jnz clicks_ok
+        inc eax
+    clicks_ok:
         mov clicksLeft, eax
-        .if clicksLeft == 0
-            mov clicksLeft, 1
-        .endif
 
         ; Cache repeat / cursor-move radio states
         invoke SendDlgItemMessageA, hWnd, 1014, 00F0h, 0, 0
