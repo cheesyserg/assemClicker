@@ -62,4 +62,5 @@ jobs:
             clicker.exe
             clicker.obj
             gui.res
+            clicker.lst
           if-no-files-found: error
