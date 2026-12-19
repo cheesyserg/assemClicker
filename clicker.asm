@@ -336,9 +336,11 @@ kb_accept:
     mov currentHotKeyCode, eax
     call GetHotkeyName
     invoke SetDlgItemTextA, hHotkeyDlg, 2002, addr szKeyName
-    mov waitingForKey, 0
+    xor edx, edx
+    mov waitingForKey, edx
     invoke UnhookWindowsHookEx, hKbHook
-    mov hKbHook, 0
+    xor edx, edx
+    mov hKbHook, edx
     invoke GetDlgItem, hHotkeyDlg, 1
     invoke SetFocus, eax
 kb_swallow:
@@ -353,12 +355,15 @@ KbProc endp
 ; StopPicking — tear down pick-mode timer, tooltip and mouse hook
 ; ---------------------------------------------------------------------------
 StopPicking proc
-    mov isPicking, 0
+    xor eax, eax
+    mov isPicking, eax
     invoke KillTimer, hMainWnd, 2
     invoke DestroyWindow, hToolTip
-    mov hToolTip, 0
+    xor eax, eax
+    mov hToolTip, eax
     invoke UnhookWindowsHookEx, hMouseHook
-    mov hMouseHook, 0
+    xor eax, eax
+    mov hMouseHook, eax
     ret
 StopPicking endp
 
@@ -419,29 +424,34 @@ HotkeyDlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
     cmp eax, 2
     jne hk_ret
 hk_end:
-    mov waitingForKey, 0
+    xor edx, edx
+    mov waitingForKey, edx
     cmp hKbHook, 0
     je  hk_close
     invoke UnhookWindowsHookEx, hKbHook
-    mov hKbHook, 0
+    xor edx, edx
+    mov hKbHook, edx
 hk_close:
     invoke EndDialog, hWnd, eax
     jmp hk_ret
 hk_arm:
     cmp hKbHook, 0
     jne hk_ret
-    mov waitingForKey, 1
+    push 1
+    pop  eax
+    mov waitingForKey, eax
     invoke SetDlgItemTextA, hWnd, 2002, addr szPressAKey
     invoke SetWindowsHookExA, 13, offset KbProc, hInstance, 0
     mov hKbHook, eax
     test eax, eax
     jnz hk_ret
-    mov waitingForKey, 0
+    mov waitingForKey, eax
     jmp hk_ret
 hk_init:
     mov eax, hWnd
     mov hHotkeyDlg, eax
-    mov waitingForKey, 0
+    xor eax, eax
+    mov waitingForKey, eax
     call GetHotkeyName
     invoke SetDlgItemTextA, hWnd, 2002, addr szKeyName
 hk_ret:
@@ -544,7 +554,8 @@ store_target:
     jmp wait_loop
 
 stop_now:
-    mov threadRunning, 0
+    xor eax, eax
+    mov threadRunning, eax
     invoke PostMessageA, hMainWnd, WM_APP_STOP, 0, 0
     ret
 ClickThreadProc endp
@@ -606,18 +617,17 @@ StartClicking proc USES esi edi hWnd:DWORD
         off_ok:
             mov offset_ms, eax
         .else
-            mov offset_ms, 0
+            mov offset_ms, eax
         .endif
 
         ; Seed PRNG and compute the initial interval in QPC ticks
         invoke QueryPerformanceFrequency, addr qpcFreq
         invoke QueryPerformanceCounter, addr qpcNow
         mov eax, qpcNow.LowPart
-        or  eax, 1
         mov randState, eax
-        invoke SetQpcInterval, baseInterval, offset_ms
         mov eax, offset_ms
         mov randomOffset, eax
+        invoke SetQpcInterval, baseInterval, eax
 
         ; Read click limit ("Repeat" radio = 1010; "Repeat until stopped" = 1012)
         invoke SendDlgItemMessageA, hWnd, 1010, 00F0h, 0, 0 ; BM_GETCHECK
@@ -643,15 +653,19 @@ StartClicking proc USES esi edi hWnd:DWORD
         invoke timeBeginPeriod, 1
 
         ; ---- spawn the click thread ----
-        mov threadRunning, 1
+        xor eax, eax
+        inc eax
+        mov threadRunning, eax
         invoke CreateThread, 0, 0, offset ClickThreadProc, 0, 0, 0
         mov hClickThread, eax
         .if eax == 0
-            mov threadRunning, 0
+            mov threadRunning, eax
             invoke timeEndPeriod, 1
             invoke MessageBoxA, hWnd, addr errThread, addr errCap, 30h
         .else
-            mov isRunning, 1
+            xor eax, eax
+            inc eax
+            mov isRunning, eax
             ; Update UI buttons
             invoke SetRunButtons, hWnd, 1
         .endif
@@ -666,7 +680,8 @@ StartClicking endp
 StopClicking proc hWnd:DWORD
     cmp isRunning, 1
     jne sc_out
-    mov threadRunning, 0
+    xor eax, eax
+    mov threadRunning, eax
     mov eax, hClickThread
     test eax, eax
     jz  sc_joined
@@ -674,9 +689,10 @@ StopClicking proc hWnd:DWORD
     test eax, eax
     jnz sc_out
     invoke CloseHandle, hClickThread
-    mov hClickThread, 0
+    xor eax, eax
+    mov hClickThread, eax
 sc_joined:
-    mov isRunning, 0
+    mov isRunning, eax
     invoke timeEndPeriod, 1
     invoke SetRunButtons, hWnd, 0
 sc_out:
@@ -725,7 +741,9 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
             invoke MessageBoxA, hWnd, addr infoMsg, addr infoCap, 40h
         .elseif eax == 1015
             .if isPicking == 0
-                mov isPicking, 1
+                xor eax, eax
+                inc eax
+                mov isPicking, eax
                 invoke CreateWindowExA, 88h, addr szStatic, 0, 90800001h, 0, 0, 100, 20, 0, 0, hInstance, 0
                 mov hToolTip, eax
                 invoke SetTimer, hWnd, 2, 15, 0
