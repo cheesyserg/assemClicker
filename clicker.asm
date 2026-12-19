@@ -90,6 +90,7 @@ StopClicking    PROTO :DWORD
 SaveSettings    PROTO :DWORD
 LoadSettings    PROTO :DWORD
 SetQpcInterval  PROTO :DWORD, :DWORD
+IntToBuf        PROTO
 StopPicking     PROTO
 SetRunButtons   PROTO :DWORD, :DWORD
 ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
@@ -101,6 +102,7 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     WM_APP_STOP  equ 8001h
     CFG_COUNT    equ 5
     CB_COUNT     equ 5
+    INT_COUNT    equ 4
 
     ; Batched input pair: down + up sent in a single SendInput call.
     ; Both are 28-byte INPUT structs declared back-to-back; SendInput(2, ...)
@@ -147,10 +149,15 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
               dd 1009, offset cbSingle
               dd 1009, offset cbDouble
 
+    intTable  dd 1001, 3600000
+              dd 1002, 60000
+              dd 1003, 1000
+              dd 1004, 1
+
     downFlags  db 0002h, 0008h, 0020h
-    currentHotKeyCode dd 75h
 
 .data?
+    currentHotKeyCode dd ?
     inputDown    INPUT <>
     inputUp      INPUT <>
     pt           POINT <>
@@ -198,7 +205,7 @@ start:
 ; SetQpcInterval — pick the next interval (base +/- random offset) and
 ; store it as QPC ticks in qpcInterval.
 ; ---------------------------------------------------------------------------
-SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
+SetQpcInterval proc base:DWORD, offsetRange:DWORD
 
     mov eax, base
     .if offsetRange != 0
@@ -223,16 +230,24 @@ SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
     mul qpcFreq.LowPart
     push 1000
     pop  ecx
-    mov ebx, eax
+    push eax
     mov eax, edx
     xor edx, edx
     div ecx
     mov qpcInterval.HighPart, eax
-    mov eax, ebx
+    pop eax
     div ecx
     mov qpcInterval.LowPart, eax
     ret
 SetQpcInterval endp
+
+; ---------------------------------------------------------------------------
+; IntToBuf — format EAX as decimal into tempBuf
+; ---------------------------------------------------------------------------
+IntToBuf proc
+    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
+    ret
+IntToBuf endp
 
 ; ---------------------------------------------------------------------------
 ; LoadSettings / SaveSettings — table-driven
@@ -260,15 +275,16 @@ SaveSettings proc USES esi edi hWnd:DWORD
     pop  edi
 ss_loop:
     invoke GetDlgItemInt, hWnd, dword ptr [esi], 0, 0
-    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
+    call IntToBuf
     invoke WritePrivateProfileStringA, addr secMain, dword ptr [esi+4], addr tempBuf, addr iniFile
     add esi, 12
     dec edi
     jnz ss_loop
-    invoke wsprintfA, addr tempBuf, addr fmtInt, currentHotKeyCode
+    mov eax, currentHotKeyCode
+    call IntToBuf
     invoke WritePrivateProfileStringA, addr secMain, addr keyHK, addr tempBuf, addr iniFile
     invoke SendDlgItemMessageA, hWnd, 1006, 00F0h, 0, 0
-    invoke wsprintfA, addr tempBuf, addr fmtInt, eax
+    call IntToBuf
     invoke WritePrivateProfileStringA, addr secMain, addr keyRand, addr tempBuf, addr iniFile
     ret
 SaveSettings endp
@@ -541,7 +557,7 @@ ClickThreadProc endp
 ; ---------------------------------------------------------------------------
 ; StartClicking
 ; ---------------------------------------------------------------------------
-StartClicking proc hWnd:DWORD
+StartClicking proc USES esi edi hWnd:DWORD
     LOCAL interval_ms:DWORD
     LOCAL offset_ms:DWORD
     mov eax, isRunning
@@ -566,33 +582,22 @@ StartClicking proc hWnd:DWORD
         mov inputUp.mi.dwFlags, eax
 
         ; Build baseInterval in milliseconds from HH:MM:SS:MS fields
-        invoke GetDlgItemInt, hWnd, 1001, 0, 0
-        cmp eax, 999
-        jbe hh_ok
-        mov eax, 999
-    hh_ok:
-        imul eax, 3600000
+        mov esi, offset intTable
+        push INT_COUNT
+        pop  edi
+        xor eax, eax
         mov interval_ms, eax
-        invoke GetDlgItemInt, hWnd, 1002, 0, 0
+    int_loop:
+        invoke GetDlgItemInt, hWnd, dword ptr [esi], 0, 0
         cmp eax, 999
-        jbe mm_ok
+        jbe int_ok
         mov eax, 999
-    mm_ok:
-        imul eax, 60000
+    int_ok:
+        imul eax, dword ptr [esi+4]
         add interval_ms, eax
-        invoke GetDlgItemInt, hWnd, 1003, 0, 0
-        cmp eax, 999
-        jbe ss_ok
-        mov eax, 999
-    ss_ok:
-        imul eax, 1000
-        add interval_ms, eax
-        invoke GetDlgItemInt, hWnd, 1004, 0, 0
-        cmp eax, 999
-        jbe ms_ok
-        mov eax, 999
-    ms_ok:
-        add interval_ms, eax
+        add esi, 8
+        dec edi
+        jnz int_loop
         mov eax, interval_ms
         test eax, eax
         jnz base_ok
@@ -777,7 +782,7 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
             add ecx, 15
             invoke SetWindowPos, hToolTip, -1, eax, ecx, 160, 40, 10h
             invoke GetAsyncKeyState, 1Bh ; VK_ESCAPE
-            test ax, 8000h
+            test ah, 80h
             jz skip_esc
                 call StopPicking
             skip_esc:
