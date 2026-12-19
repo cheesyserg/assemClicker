@@ -697,128 +697,104 @@ StopClicking endp
 ;   - All other logic unchanged.
 ; ---------------------------------------------------------------------------
 DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
-    mov eax, uMsg
-    cmp eax, 0110h
-    jne dp_not_init
-    mov eax, hWnd
-    mov hMainWnd, eax
-    invoke LoadIconA, hInstance, 200
-    invoke SendMessageA, hWnd, WM_SETICON, ICON_BIG, eax
-    invoke SendMessageA, hWnd, WM_SETICON, ICON_SMALL, eax
-    invoke LoadSettings, hWnd
-    invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
-    invoke UpdateMainButtons, hWnd
-    invoke SetDlgItemInt, hWnd, 1011, 1, 0
-    invoke SendDlgItemMessageA, hWnd, 1012, 00F1h, 1, 0
-    invoke SendDlgItemMessageA, hWnd, 1013, 00F1h, 1, 0
-    mov esi, offset cbTable
-    push CB_COUNT
-    pop edi
-dp_cb_loop:
-    invoke SendDlgItemMessageA, hWnd, dword ptr [esi], 0143h, 0, dword ptr [esi+4]
-    add esi, 8
-    dec edi
-    jnz dp_cb_loop
-    invoke SendDlgItemMessageA, hWnd, 1008, 014Eh, 0, 0
-    invoke SendDlgItemMessageA, hWnd, 1009, 014Eh, 0, 0
-dp_ret:
+    .if uMsg == 0110h ; WM_INITDIALOG
+        mov eax, hWnd
+        mov hMainWnd, eax
+
+        invoke LoadIconA, hInstance, 200
+        invoke SendMessageA, hWnd, WM_SETICON, ICON_BIG, eax
+        invoke SendMessageA, hWnd, WM_SETICON, ICON_SMALL, eax
+
+        invoke LoadSettings, hWnd
+        invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
+        invoke UpdateMainButtons, hWnd
+        invoke SetDlgItemInt, hWnd, 1011, 1, 0
+        invoke SendDlgItemMessageA, hWnd, 1012, 00F1h, 1, 0
+        invoke SendDlgItemMessageA, hWnd, 1013, 00F1h, 1, 0
+        mov esi, offset cbTable
+        push CB_COUNT
+        pop  edi
+    dlg_cb_loop:
+        invoke SendDlgItemMessageA, hWnd, dword ptr [esi], 0143h, 0, dword ptr [esi+4]
+        add esi, 8
+        dec edi
+        jnz dlg_cb_loop
+        invoke SendDlgItemMessageA, hWnd, 1008, 014Eh, 0, 0
+        invoke SendDlgItemMessageA, hWnd, 1009, 014Eh, 0, 0
+
+    .elseif uMsg == 0111h ; WM_COMMAND
+        movzx eax, word ptr wParam
+        .if eax == 1005
+            invoke MessageBoxA, hWnd, addr infoMsg, addr infoCap, 40h
+        .elseif eax == 1015
+            .if isPicking == 0
+                mov isPicking, 1
+                invoke CreateWindowExA, 88h, addr szStatic, 0, 90800001h, 0, 0, 100, 20, 0, 0, hInstance, 0
+                mov hToolTip, eax
+                invoke SetTimer, hWnd, 2, 15, 0
+                invoke SetWindowsHookExA, 14, offset MouseProc, hInstance, 0
+                mov hMouseHook, eax
+            .endif
+        .elseif eax == 1020
+            mov eax, currentHotKeyCode
+            mov savedHotKey, eax
+            invoke DialogBoxParamA, hInstance, 200, hWnd, offset HotkeyDlgProc, 0
+            .if eax == 1
+                invoke UnregisterHotKey, hWnd, 1
+                invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
+                invoke UpdateMainButtons, hWnd
+            .else
+                mov eax, savedHotKey
+                mov currentHotKeyCode, eax
+            .endif
+        .elseif eax == 1021
+            invoke MessageBoxA, hWnd, addr aboutMsg, addr aboutCap, 40h
+        .elseif eax == 1018
+            invoke StartClicking, hWnd
+        .elseif eax == 1019
+            invoke StopClicking, hWnd
+        .endif
+
+    .elseif uMsg == 0312h ; WM_HOTKEY
+        .if isRunning == 1
+            invoke StopClicking, hWnd
+        .else
+            invoke StartClicking, hWnd
+        .endif
+
+    .elseif uMsg == 0113h ; WM_TIMER
+        .if wParam == 2
+            ; ---- Tooltip position-update timer (pick mode) ----
+            invoke GetCursorPos, addr pt
+            mov eax, pt.x
+            mov ecx, pt.y
+            invoke wsprintfA, addr coordStr, addr fmtStr, eax, ecx
+            invoke SendMessageA, hToolTip, 0Ch, 0, addr coordStr
+            mov eax, pt.x
+            add eax, 15
+            mov ecx, pt.y
+            add ecx, 15
+            invoke SetWindowPos, hToolTip, -1, eax, ecx, 160, 40, 10h
+            invoke GetAsyncKeyState, 1Bh ; VK_ESCAPE
+            test ah, 80h
+            jz skip_esc
+                call StopPicking
+            skip_esc:
+        .endif
+
+    .elseif uMsg == WM_APP_STOP
+        invoke StopClicking, hWnd
+
+    .elseif uMsg == 0010h ; WM_CLOSE
+        call StopPicking
+        invoke StopClicking, hWnd   ; ensures thread is joined before exit
+        invoke SaveSettings, hWnd
+        invoke UnregisterHotKey, hWnd, 1
+        invoke EndDialog, hWnd, 0
+    .endif
+
     xor eax, eax
     ret
-dp_not_init:
-    cmp eax, 0111h
-    jne dp_not_cmd
-    movzx eax, word ptr wParam
-    cmp eax, 1005
-    je  dp_info
-    cmp eax, 1015
-    je  dp_pick
-    cmp eax, 1020
-    je  dp_hotkey_cmd
-    cmp eax, 1021
-    je  dp_about
-    cmp eax, 1018
-    je  dp_start
-    cmp eax, 1019
-    jne dp_ret
-    invoke StopClicking, hWnd
-    jmp dp_ret
-dp_info:
-    invoke MessageBoxA, hWnd, addr infoMsg, addr infoCap, 40h
-    jmp dp_ret
-dp_pick:
-    cmp isPicking, 0
-    jne dp_ret
-    mov isPicking, 1
-    invoke CreateWindowExA, 88h, addr szStatic, 0, 90800001h, 0, 0, 100, 20, 0, 0, hInstance, 0
-    mov hToolTip, eax
-    invoke SetTimer, hWnd, 2, 15, 0
-    invoke SetWindowsHookExA, 14, offset MouseProc, hInstance, 0
-    mov hMouseHook, eax
-    jmp dp_ret
-dp_hotkey_cmd:
-    mov eax, currentHotKeyCode
-    mov savedHotKey, eax
-    invoke DialogBoxParamA, hInstance, 200, hWnd, offset HotkeyDlgProc, 0
-    cmp eax, 1
-    jne dp_hotkey_cancel
-    invoke UnregisterHotKey, hWnd, 1
-    invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
-    invoke UpdateMainButtons, hWnd
-    jmp dp_ret
-dp_hotkey_cancel:
-    mov eax, savedHotKey
-    mov currentHotKeyCode, eax
-    jmp dp_ret
-dp_about:
-    invoke MessageBoxA, hWnd, addr aboutMsg, addr aboutCap, 40h
-    jmp dp_ret
-dp_start:
-    invoke StartClicking, hWnd
-    jmp dp_ret
-dp_not_cmd:
-    cmp eax, 0312h
-    jne dp_not_hotkey
-    cmp isRunning, 1
-    je  dp_hotkey_stop
-    invoke StartClicking, hWnd
-    jmp dp_ret
-dp_hotkey_stop:
-    invoke StopClicking, hWnd
-    jmp dp_ret
-dp_not_hotkey:
-    cmp eax, 0113h
-    jne dp_not_timer
-    cmp wParam, 2
-    jne dp_ret
-    invoke GetCursorPos, addr pt
-    mov eax, pt.x
-    mov ecx, pt.y
-    invoke wsprintfA, addr coordStr, addr fmtStr, eax, ecx
-    invoke SendMessageA, hToolTip, 0Ch, 0, addr coordStr
-    mov eax, pt.x
-    add eax, 15
-    mov ecx, pt.y
-    add ecx, 15
-    invoke SetWindowPos, hToolTip, -1, eax, ecx, 160, 40, 10h
-    invoke GetAsyncKeyState, 1Bh ; VK_ESCAPE
-    test ah, 80h
-    jz dp_ret
-    call StopPicking
-    jmp dp_ret
-dp_not_timer:
-    cmp eax, WM_APP_STOP
-    jne dp_not_stop
-    invoke StopClicking, hWnd
-    jmp dp_ret
-dp_not_stop:
-    cmp eax, 0010h
-    jne dp_ret
-    call StopPicking
-    invoke StopClicking, hWnd
-    invoke SaveSettings, hWnd
-    invoke UnregisterHotKey, hWnd, 1
-    invoke EndDialog, hWnd, 0
-    jmp dp_ret
 DlgProc endp
 
 end start
