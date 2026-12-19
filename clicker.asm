@@ -169,7 +169,6 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     targetX      dd ?
     targetY      dd ?
     clickType    dd ?
-    mouseBtnIdx  dd ?
 
     isRunning    dd ?
     savedHotKey  dd ?
@@ -470,9 +469,10 @@ ClickThreadProc proc param:DWORD
     invoke QueryPerformanceCounter, addr qpcTarget
 
 wait_loop:
-    .if threadRunning == 0
-        jmp thread_exit
-    .endif
+    cmp threadRunning, 0
+    jne wait_go
+    ret
+wait_go:
 
     invoke QueryPerformanceCounter, addr qpcNow
     ; remaining = qpcTarget - qpcNow (64-bit)
@@ -544,9 +544,6 @@ store_target:
 stop_now:
     mov threadRunning, 0
     invoke PostMessageA, hMainWnd, WM_APP_STOP, 0, 0
-
-thread_exit:
-    xor eax, eax
     ret
 ClickThreadProc endp
 
@@ -566,16 +563,13 @@ StartClicking proc USES esi edi hWnd:DWORD
         jb  btn_ok
         xor eax, eax
     btn_ok:
-        mov mouseBtnIdx, eax
-        invoke SendDlgItemMessageA, hWnd, 1009, 0147h, 0, 0
-        mov clickType, eax
-
-        ; Apply correct down/up flags for chosen mouse button
-        mov edx, mouseBtnIdx
+        mov edx, eax
         movzx eax, byte ptr [downFlags + edx]
         mov inputDown.mi.dwFlags, eax
         add eax, eax
         mov inputUp.mi.dwFlags, eax
+        invoke SendDlgItemMessageA, hWnd, 1009, 0147h, 0, 0
+        mov clickType, eax
 
         ; Build baseInterval in milliseconds from HH:MM:SS:MS fields
         mov esi, offset intTable
