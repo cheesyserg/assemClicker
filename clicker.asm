@@ -209,8 +209,8 @@ SetQpcInterval proc base:DWORD, offsetRange:DWORD
     .if offsetRange != 0
         ; 32-bit LCG PRNG
         mov eax, randState
-        imul eax, eax, 1664525
-        add eax, 1013904223
+        imul eax, eax, 109
+        add eax, 101
         mov randState, eax
         xor edx, edx
         mov ecx, offsetRange
@@ -220,7 +220,8 @@ SetQpcInterval proc base:DWORD, offsetRange:DWORD
         add eax, edx
         sub eax, offsetRange
         .if sdword ptr eax < 1
-            mov eax, 1
+            push 1
+            pop eax
         .endif
     .endif
 
@@ -328,9 +329,8 @@ kb_check:
     jne kb_pass
     mov edx, lParam
     mov eax, [edx]
-    cmp eax, 10h
-    jb  kb_accept
-    cmp eax, 12h
+    lea edx, [eax-10h]
+    cmp edx, 2
     jbe kb_swallow
 kb_accept:
     mov currentHotKeyCode, eax
@@ -344,7 +344,8 @@ kb_accept:
     invoke GetDlgItem, hHotkeyDlg, 1
     invoke SetFocus, eax
 kb_swallow:
-    mov eax, 1
+    push 1
+    pop eax
     ret
 kb_pass:
     invoke CallNextHookEx, hKbHook, nCode, wParam, lParam
@@ -400,7 +401,8 @@ MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
     invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
     invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
     call StopPicking
-    mov eax, 1
+    push 1
+    pop eax
     ret
 mp_pass:
     invoke CallNextHookEx, hMouseHook, nCode, wParam, lParam
