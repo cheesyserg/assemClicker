@@ -617,10 +617,8 @@ StartClicking proc USES esi edi hWnd:DWORD
             jbe off_ok
             mov eax, 1000000
         off_ok:
-            mov offset_ms, eax
-        .else
-            mov offset_ms, eax
         .endif
+        mov offset_ms, eax
 
         ; Seed PRNG and compute the initial interval in QPC ticks
         invoke QueryPerformanceFrequency, addr qpcFreq
@@ -782,14 +780,15 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
     .elseif uMsg == 0113h ; WM_TIMER
         .if wParam == 2
             ; ---- Tooltip position-update timer (pick mode) ----
-            invoke GetCursorPos, addr pt
-            mov eax, pt.x
-            mov ecx, pt.y
+            mov esi, offset pt
+            invoke GetCursorPos, esi
+            mov eax, dword ptr [esi]
+            mov ecx, dword ptr [esi+4]
             invoke wsprintfA, addr coordStr, addr fmtStr, eax, ecx
             invoke SendMessageA, hToolTip, 0Ch, 0, addr coordStr
-            mov eax, pt.x
+            mov eax, dword ptr [esi]
             add eax, 15
-            mov ecx, pt.y
+            mov ecx, dword ptr [esi+4]
             add ecx, 15
             invoke SetWindowPos, hToolTip, -1, eax, ecx, 160, 40, 10h
             invoke GetAsyncKeyState, 1Bh ; VK_ESCAPE
