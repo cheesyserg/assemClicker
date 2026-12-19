@@ -105,8 +105,7 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     ; Batched input pair: down + up sent in a single SendInput call.
     ; Both are 28-byte INPUT structs declared back-to-back; SendInput(2, ...)
     ; reads inputDown followed immediately by inputUp.
-    inputDown  INPUT <0, <0, 0, 0, 0002h, 0, 0>>
-    inputUp    INPUT <0, <0, 0, 0, 0004h, 0, 0>>
+    ; (declared in .data? below; flags are set in StartClicking)
 
     infoMsg    db "Random offset varies the delay between clicks to mimic human behavior.", 0
     infoCap    db "Info", 0
@@ -152,6 +151,8 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     currentHotKeyCode dd 75h
 
 .data?
+    inputDown    INPUT <>
+    inputUp      INPUT <>
     pt           POINT <>
     coordStr     db 64 dup(?)
     szKeyName    db 32 dup(?)
@@ -199,13 +200,13 @@ start:
 ; ---------------------------------------------------------------------------
 SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
 
-    ; 32-bit LCG PRNG
-    mov eax, randState
-    imul eax, eax, 1664525
-    add eax, 1013904223
-    mov randState, eax
-
+    mov eax, base
     .if offsetRange != 0
+        ; 32-bit LCG PRNG
+        mov eax, randState
+        imul eax, eax, 1664525
+        add eax, 1013904223
+        mov randState, eax
         xor edx, edx
         mov ecx, offsetRange
         add ecx, ecx
@@ -216,8 +217,6 @@ SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
         .if sdword ptr eax < 1
             mov eax, 1
         .endif
-    .else
-        mov eax, base
     .endif
 
     ; ms -> QPC ticks: (ms * qpcFreq) / 1000 (split 64/32 divide)
