@@ -17,12 +17,12 @@ if exist clicker.exe del /q clicker.exe
 link.exe /NOLOGO /SUBSYSTEM:WINDOWS /ENTRY:start ^
      /STUB:dos_stub.bin ^
      /ALIGN:16 /FILEALIGN:16 ^
-     /MERGE:.rdata=.text /MERGE:.data=.text ^
+     /MERGE:.rdata=.text /MERGE:.data=.text /MERGE:.idata=.text /MERGE:.rsrc=.text ^
      /SECTION:.text,EWR ^
-     /NODEFAULTLIB /FIXED /MANIFEST:NO ^
+     /NODEFAULTLIB /FIXED /MANIFEST:NO /INCREMENTAL:NO ^
      /OPT:REF /OPT:ICF ^
      /IGNORE:4108 ^
-     clicker.obj gui.res user32.lib kernel32.lib Winmm.lib
+     clicker.obj gui.res user32.lib kernel32.lib
 if errorlevel 1 exit /b 1
 
 if not exist clicker.exe exit /b 1

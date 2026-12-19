@@ -4,7 +4,6 @@ option casemap:none
 
 includelib user32.lib
 includelib kernel32.lib
-includelib winmm.lib          ; NEW: for timeBeginPeriod / timeEndPeriod
 
 ; --- 1. STRUCTURES ---
 POINT STRUCT
@@ -61,8 +60,6 @@ WritePrivateProfileStringA PROTO :DWORD, :DWORD, :DWORD, :DWORD
 CreateThread            PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
 WaitForSingleObject     PROTO :DWORD, :DWORD
 CloseHandle             PROTO :DWORD
-timeBeginPeriod         PROTO :DWORD
-timeEndPeriod           PROTO :DWORD
 QueryPerformanceCounter   PROTO :DWORD
 QueryPerformanceFrequency PROTO :DWORD
 PostMessageA              PROTO :DWORD, :DWORD, :DWORD, :DWORD
@@ -378,10 +375,10 @@ HotkeyDlgProc endp
 ClickThreadProc proc param:DWORD
     LOCAL spinTicks:DWORD
 
-    ; 2 ms in QPC ticks = qpcFreq / 500
+    ; 20 ms in QPC ticks = qpcFreq / 50 (matches default Sleep granularity)
     mov eax, qpcFreq.LowPart
     xor edx, edx
-    push 500
+    push 50
     pop  ecx
     div ecx
     mov spinTicks, eax
@@ -569,9 +566,6 @@ StartClicking proc hWnd:DWORD
         invoke GetDlgItemInt, hWnd, 1017, 0, 1
         mov targetY, eax
 
-        ; ---- set 1 ms system timer resolution ----
-        invoke timeBeginPeriod, 1
-
         ; ---- spawn the click thread ----
         mov threadRunning, 1
         invoke CreateThread, 0, 0, offset ClickThreadProc, 0, 0, 0
@@ -599,7 +593,6 @@ StopClicking proc hWnd:DWORD
             mov hClickThread, 0
         .endif
         mov isRunning, 0
-        invoke timeEndPeriod, 1
         ; Update UI buttons
         invoke GetDlgItem, hWnd, 1018
         invoke EnableWindow, eax, 1
