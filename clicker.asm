@@ -354,14 +354,10 @@ KbProc endp
 StopPicking proc
     mov isPicking, 0
     invoke KillTimer, hMainWnd, 2
-    .if hToolTip != 0
-        invoke DestroyWindow, hToolTip
-        mov hToolTip, 0
-    .endif
-    .if hMouseHook != 0
-        invoke UnhookWindowsHookEx, hMouseHook
-        mov hMouseHook, 0
-    .endif
+    invoke DestroyWindow, hToolTip
+    mov hToolTip, 0
+    invoke UnhookWindowsHookEx, hMouseHook
+    mov hMouseHook, 0
     ret
 StopPicking endp
 
