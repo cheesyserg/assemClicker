@@ -303,12 +303,17 @@ GetHotkeyName endp
 ; ---------------------------------------------------------------------------
 ; UpdateMainButtons — unchanged
 ; ---------------------------------------------------------------------------
-UpdateMainButtons proc hWnd:DWORD
+UpdateMainButtons proc USES esi edi hWnd:DWORD
     call GetHotkeyName
-    invoke wsprintfA, addr szBtnBuffer, addr fmtStart, addr szKeyName
-    invoke SetDlgItemTextA, hWnd, 1018, addr szBtnBuffer
-    invoke wsprintfA, addr szBtnBuffer, addr fmtStop, addr szKeyName
-    invoke SetDlgItemTextA, hWnd, 1019, addr szBtnBuffer
+    mov esi, offset fmtStart
+    mov edi, 1018
+umb_loop:
+    invoke wsprintfA, addr szBtnBuffer, esi, addr szKeyName
+    invoke SetDlgItemTextA, hWnd, edi, addr szBtnBuffer
+    add esi, 11
+    inc edi
+    cmp edi, 1020
+    jl  umb_loop
     ret
 UpdateMainButtons endp
 
