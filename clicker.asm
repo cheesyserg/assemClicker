@@ -720,8 +720,14 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
         invoke UpdateMainButtons, hWnd
         invoke SetDlgItemInt, hWnd, 1011, 1, 0
-        invoke SendDlgItemMessageA, hWnd, 1012, 00F1h, 1, 0
-        invoke SendDlgItemMessageA, hWnd, 1013, 00F1h, 1, 0
+        mov esi, 1012
+        push 2
+        pop  edi
+    dlg_radio_loop:
+        invoke SendDlgItemMessageA, hWnd, esi, 00F1h, 1, 0
+        inc esi
+        dec edi
+        jnz dlg_radio_loop
         mov esi, offset cbTable
         push CB_COUNT
         pop  edi
@@ -730,8 +736,14 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         add esi, 8
         dec edi
         jnz dlg_cb_loop
-        invoke SendDlgItemMessageA, hWnd, 1008, 014Eh, 0, 0
-        invoke SendDlgItemMessageA, hWnd, 1009, 014Eh, 0, 0
+        mov esi, 1008
+        push 2
+        pop  edi
+    dlg_sel_loop:
+        invoke SendDlgItemMessageA, hWnd, esi, 014Eh, 0, 0
+        inc esi
+        dec edi
+        jnz dlg_sel_loop
 
     .elseif uMsg == 0111h ; WM_COMMAND
         movzx eax, word ptr wParam
