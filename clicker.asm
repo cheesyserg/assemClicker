@@ -90,6 +90,8 @@ StopClicking    PROTO :DWORD
 SaveSettings    PROTO :DWORD
 LoadSettings    PROTO :DWORD
 SetQpcInterval  PROTO :DWORD, :DWORD
+StopPicking     PROTO
+SetRunButtons   PROTO :DWORD, :DWORD
 ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
 
 .data
@@ -196,7 +198,6 @@ start:
 ; store it as QPC ticks in qpcInterval.
 ; ---------------------------------------------------------------------------
 SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
-    LOCAL hiQ:DWORD
 
     ; 32-bit LCG PRNG
     mov eax, randState
@@ -227,12 +228,10 @@ SetQpcInterval proc USES ebx base:DWORD, offsetRange:DWORD
     mov eax, edx
     xor edx, edx
     div ecx
-    mov hiQ, eax
+    mov qpcInterval.HighPart, eax
     mov eax, ebx
     div ecx
     mov qpcInterval.LowPart, eax
-    mov eax, hiQ
-    mov qpcInterval.HighPart, eax
     ret
 SetQpcInterval endp
 
@@ -326,6 +325,36 @@ KbProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
 KbProc endp
 
 ; ---------------------------------------------------------------------------
+; StopPicking — tear down pick-mode timer, tooltip and mouse hook
+; ---------------------------------------------------------------------------
+StopPicking proc
+    mov isPicking, 0
+    invoke KillTimer, hMainWnd, 2
+    .if hToolTip != 0
+        invoke DestroyWindow, hToolTip
+        mov hToolTip, 0
+    .endif
+    .if hMouseHook != 0
+        invoke UnhookWindowsHookEx, hMouseHook
+        mov hMouseHook, 0
+    .endif
+    ret
+StopPicking endp
+
+; ---------------------------------------------------------------------------
+; SetRunButtons — toggle Start/Stop button enabled state
+; ---------------------------------------------------------------------------
+SetRunButtons proc hWnd:DWORD, runMode:DWORD
+    invoke GetDlgItem, hWnd, 1018
+    mov edx, runMode
+    xor edx, 1
+    invoke EnableWindow, eax, edx
+    invoke GetDlgItem, hWnd, 1019
+    invoke EnableWindow, eax, runMode
+    ret
+SetRunButtons endp
+
+; ---------------------------------------------------------------------------
 ; MouseProc — unchanged
 ; ---------------------------------------------------------------------------
 MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
@@ -339,14 +368,7 @@ MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
         invoke SetDlgItemInt, hMainWnd, 1017, targetY, 1
         invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
         invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
-        mov isPicking, 0
-        invoke KillTimer, hMainWnd, 2
-        .if hToolTip != 0
-            invoke DestroyWindow, hToolTip
-            mov hToolTip, 0
-        .endif
-        invoke UnhookWindowsHookEx, hMouseHook
-        mov hMouseHook, 0
+        call StopPicking
         mov eax, 1
         ret
     .endif
@@ -608,10 +630,7 @@ StartClicking proc hWnd:DWORD
         .else
             mov isRunning, 1
             ; Update UI buttons
-            invoke GetDlgItem, hWnd, 1018
-            invoke EnableWindow, eax, 0
-            invoke GetDlgItem, hWnd, 1019
-            invoke EnableWindow, eax, 1
+            invoke SetRunButtons, hWnd, 1
         .endif
 
     .endif
@@ -637,10 +656,7 @@ StopClicking proc hWnd:DWORD
             mov isRunning, 0
             invoke timeEndPeriod, 1
             ; Update UI buttons
-            invoke GetDlgItem, hWnd, 1018
-            invoke EnableWindow, eax, 1
-            invoke GetDlgItem, hWnd, 1019
-            invoke EnableWindow, eax, 0
+            invoke SetRunButtons, hWnd, 0
         .endif
     .endif
     ret
@@ -721,7 +737,6 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         .else
             invoke StartClicking, hWnd
         .endif
-        invoke UpdateMainButtons, hWnd
 
     .elseif uMsg == 0113h ; WM_TIMER
         .if wParam == 2
@@ -739,14 +754,7 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
             invoke GetAsyncKeyState, 1Bh ; VK_ESCAPE
             test ax, 8000h
             jz skip_esc
-                mov isPicking, 0
-                invoke KillTimer, hWnd, 2
-                .if hToolTip != 0
-                    invoke DestroyWindow, hToolTip
-                    mov hToolTip, 0
-                .endif
-                invoke UnhookWindowsHookEx, hMouseHook
-                mov hMouseHook, 0
+                call StopPicking
             skip_esc:
         .endif
 
@@ -754,16 +762,7 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         invoke StopClicking, hWnd
 
     .elseif uMsg == 0010h ; WM_CLOSE
-        .if hMouseHook != 0
-            invoke UnhookWindowsHookEx, hMouseHook
-            mov hMouseHook, 0
-        .endif
-        .if hToolTip != 0
-            invoke DestroyWindow, hToolTip
-            mov hToolTip, 0
-        .endif
-        mov isPicking, 0
-        invoke KillTimer, hWnd, 2
+        call StopPicking
         invoke StopClicking, hWnd   ; ensures thread is joined before exit
         invoke SaveSettings, hWnd
         invoke UnregisterHotKey, hWnd, 1
