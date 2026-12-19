@@ -49,7 +49,6 @@ MessageBoxA             PROTO :DWORD, :DWORD, :DWORD, :DWORD
 SendDlgItemMessageA     PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
 EnableWindow            PROTO :DWORD, :DWORD
 GetDlgItem              PROTO :DWORD, :DWORD
-SetFocus                PROTO :DWORD
 SetCursorPos            PROTO :DWORD, :DWORD
 SetWindowsHookExA       PROTO :DWORD, :DWORD, :DWORD, :DWORD
 UnhookWindowsHookEx     PROTO :DWORD
@@ -64,7 +63,6 @@ GetKeyNameTextA         PROTO :DWORD, :DWORD, :DWORD
 wsprintfA               PROTO C :DWORD, :DWORD, :VARARG
 GetPrivateProfileIntA   PROTO :DWORD, :DWORD, :DWORD, :DWORD
 WritePrivateProfileStringA PROTO :DWORD, :DWORD, :DWORD, :DWORD
-GetTickCount            PROTO
 LoadIconA               PROTO :DWORD, :DWORD
 SendMessageA            PROTO :DWORD, :DWORD, :DWORD, :DWORD
 
@@ -106,21 +104,19 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     inputDown  INPUT <0, <0, 0, 0, 0002h, 0, 0>>
     inputUp    INPUT <0, <0, 0, 0, 0004h, 0, 0>>
 
-    infoMsg    db "Random offset varies the delay between clicks to mimic human behavior.", 0
+    infoMsg    db "Random offset varies click delay.", 0
     infoCap    db "Info", 0
-    errCap     db "Error", 0
-    errThread  db "Click thread failed.", 0
     aboutCap   db "About", 0
     aboutMsg   db "OP Assem Auto Clicker APP_VERSION_TOKEN", 13, 10, "Credits: KDRN", 0
     szStatic   db "STATIC", 0
-    fmtStr     db "X: %d, Y: %d", 13, 10, "Click to Pick", 0
+    fmtStr     db "X: %d, Y: %d", 0
     fmtInt     db "%d", 0
     cbLeft     db "Left", 0
     cbRight    db "Right", 0
     cbMiddle   db "Middle", 0
     cbSingle   db "Single", 0
     cbDouble   db "Double", 0
-    szPressAKey db "[Press a key...]", 0
+    szPressAKey db "[Press key]", 0
     fmtStart   db "Start (%s)", 0
     fmtStop    db "Stop (%s)", 0
     iniFile    db ".\settings.ini", 0
@@ -322,8 +318,6 @@ KbProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
             mov waitingForKey, 0
             invoke UnhookWindowsHookEx, hKbHook
             mov hKbHook, 0
-            invoke GetDlgItem, hHotkeyDlg, 1
-            invoke SetFocus, eax
             mov eax, 1
             ret
         .endif
@@ -631,7 +625,6 @@ StartClicking proc hWnd:DWORD
         .if eax == 0
             mov threadRunning, 0
             invoke timeEndPeriod, 1
-            invoke MessageBoxA, hWnd, addr errThread, addr errCap, 30h
         .else
             mov isRunning, 1
             ; Update UI buttons

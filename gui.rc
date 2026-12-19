@@ -21,39 +21,38 @@
 100 DIALOGEX 0, 0, 320, 220
 STYLE DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_VISIBLE
 CAPTION "OP Assem Auto Clicker APP_VERSION_TOKEN"
-FONT 8, "MS Sans Serif"
 BEGIN
-    GROUPBOX        "Click interval", -1, 5, 5, 310, 50
+    GROUPBOX        "Interval", -1, 5, 5, 310, 50
     EDITTEXT        1001, 15, 20, 35, 12, ES_NUMBER
-    LTEXT           "hours", -1, 55, 22, 20, 10
+    LTEXT           "h", -1, 55, 22, 20, 10
     EDITTEXT        1002, 80, 20, 35, 12, ES_NUMBER
-    LTEXT           "mins", -1, 120, 22, 20, 10
+    LTEXT           "m", -1, 120, 22, 20, 10
     EDITTEXT        1003, 145, 20, 35, 12, ES_NUMBER
-    LTEXT           "secs", -1, 185, 22, 20, 10
+    LTEXT           "s", -1, 185, 22, 20, 10
     EDITTEXT        1004, 210, 20, 45, 12, ES_NUMBER
-    LTEXT           "milliseconds", -1, 260, 22, 45, 10
-    
-    PUSHBUTTON      "?", 1005, 15, 35, 15, 12
-    AUTOCHECKBOX    "Random offset + -", 1006, 35, 36, 75, 10
-    EDITTEXT        1007, 115, 35, 45, 12, ES_NUMBER
-    LTEXT           "milliseconds", -1, 165, 37, 45, 10
+    LTEXT           "ms", -1, 260, 22, 45, 10
 
-    GROUPBOX        "Click options", -1, 5, 60, 150, 50
-    LTEXT           "Mouse button:", -1, 15, 75, 50, 10
+    PUSHBUTTON      "?", 1005, 15, 35, 15, 12
+    AUTOCHECKBOX    "Offset +-", 1006, 35, 36, 75, 10
+    EDITTEXT        1007, 115, 35, 45, 12, ES_NUMBER
+    LTEXT           "ms", -1, 165, 37, 45, 10
+
+    GROUPBOX        "Options", -1, 5, 60, 150, 50
+    LTEXT           "Button:", -1, 15, 75, 50, 10
     COMBOBOX        1008, 70, 73, 75, 50, CBS_DROPDOWNLIST | WS_TABSTOP
-    LTEXT           "Click type:", -1, 15, 93, 50, 10
+    LTEXT           "Type:", -1, 15, 93, 50, 10
     COMBOBOX        1009, 70, 91, 75, 50, CBS_DROPDOWNLIST | WS_TABSTOP
 
-    GROUPBOX        "Click repeat", -1, 165, 60, 150, 50
+    GROUPBOX        "Repeat", -1, 165, 60, 150, 50
     AUTORADIOBUTTON "Repeat", 1010, 175, 75, 40, 10, WS_GROUP
-    AUTORADIOBUTTON "Repeat until stopped", 1012, 175, 93, 90, 10
+    AUTORADIOBUTTON "Until stopped", 1012, 175, 93, 90, 10
     EDITTEXT        1011, 220, 73, 40, 12, ES_NUMBER
-    LTEXT           "times", -1, 265, 75, 20, 10
+    LTEXT           "x", -1, 265, 75, 20, 10
 
-    GROUPBOX        "Cursor position", -1, 5, 115, 310, 40
-    AUTORADIOBUTTON "Current location", 1013, 15, 130, 70, 10, WS_GROUP
+    GROUPBOX        "Position", -1, 5, 115, 310, 40
+    AUTORADIOBUTTON "Current", 1013, 15, 130, 70, 10, WS_GROUP
     AUTORADIOBUTTON "", 1014, 115, 130, 10, 10
-    PUSHBUTTON      "Pick location", 1015, 130, 128, 60, 14
+    PUSHBUTTON      "Pick", 1015, 130, 128, 60, 14
     LTEXT           "X", -1, 200, 130, 10, 10
     EDITTEXT        1016, 210, 128, 35, 12
     LTEXT           "Y", -1, 255, 130, 10, 10
@@ -61,40 +60,16 @@ BEGIN
 
     PUSHBUTTON      "Start (F6)", 1018, 5, 165, 150, 20
     PUSHBUTTON      "Stop (F6)", 1019, 165, 165, 150, 20, WS_DISABLED
-    PUSHBUTTON      "Hotkey setting", 1020, 5, 190, 150, 20
-    PUSHBUTTON      "About && Credits", 1021, 165, 190, 150, 20
+    PUSHBUTTON      "Hotkey", 1020, 5, 190, 150, 20
+    PUSHBUTTON      "About", 1021, 165, 190, 150, 20
 END
 
 200 DIALOGEX 0, 0, 180, 80
 STYLE DS_MODALFRAME | WS_CAPTION | WS_SYSMENU | WS_VISIBLE | DS_CENTER
-CAPTION "Hotkey Setting"
-FONT 8, "MS Sans Serif"
+CAPTION "Hotkey"
 BEGIN
-    PUSHBUTTON      "Start / Stop", 2001, 10, 13, 60, 14
+    PUSHBUTTON      "Set", 2001, 10, 13, 60, 14
     EDITTEXT        2002, 75, 13, 80, 14, ES_CENTER | ES_READONLY | WS_DISABLED
     DEFPUSHBUTTON   "Ok", 1, 30, 50, 50, 14
     PUSHBUTTON      "Cancel", 2, 100, 50, 50, 14
-END
-
-1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
-BEGIN
-    BLOCK "StringFileInfo"
-    BEGIN
-        BLOCK "040904b0"
-        BEGIN
-            VALUE "CompanyName", "KDRN"
-            VALUE "FileDescription", "OP Assembly Auto Clicker"
-            VALUE "FileVersion", "APP_VERSION_TOKEN"
-            VALUE "InternalName", "clicker"
-            VALUE "OriginalFilename", "clicker.exe"
-            VALUE "ProductName", "OP Auto Clicker"
-            VALUE "ProductVersion", "APP_VERSION_TOKEN"
-        END
-    END
-    BLOCK "VarFileInfo"
-    BEGIN
-        VALUE "Translation", 0x409, 1200
-    END
 END
