@@ -312,7 +312,7 @@ umb_loop:
     invoke SetDlgItemTextA, hWnd, edi, addr szBtnBuffer
     add esi, 11
     inc edi
-    cmp edi, 1020
+    cmp di, 1020
     jl  umb_loop
     ret
 UpdateMainButtons endp
@@ -324,9 +324,9 @@ KbProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
     cmp nCode, 0
     jne kb_pass
     mov eax, wParam
-    cmp eax, 0100h
+    cmp ax, 0100h
     je  kb_check
-    cmp eax, 0104h
+    cmp ax, 0104h
     jne kb_pass
 kb_check:
     cmp waitingForKey, 1
@@ -391,7 +391,7 @@ SetRunButtons endp
 MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
     cmp nCode, 0
     jne mp_pass
-    cmp wParam, 0201h
+    cmp word ptr wParam, 0201h
     jne mp_pass
     cmp isPicking, 1
     jne mp_pass
@@ -422,7 +422,7 @@ HotkeyDlgProc proc hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
     cmp eax, 0111h
     jne hk_ret
     movzx eax, word ptr wParam
-    cmp eax, 2001
+    cmp ax, 2001
     je  hk_arm
     cmp eax, 1
     je  hk_end
@@ -596,9 +596,10 @@ StartClicking proc USES esi edi hWnd:DWORD
         mov interval_ms, eax
     int_loop:
         invoke GetDlgItemInt, hWnd, dword ptr [esi], 0, 0
-        cmp eax, 999
+        mov edx, 999
+        cmp eax, edx
         jbe int_ok
-        mov eax, 999
+        mov eax, edx
     int_ok:
         imul eax, dword ptr [esi+4]
         add interval_ms, eax
@@ -616,9 +617,10 @@ StartClicking proc USES esi edi hWnd:DWORD
         invoke SendDlgItemMessageA, hWnd, 1006, 00F0h, 0, 0 ; BM_GETCHECK
         .if eax == 1
             invoke GetDlgItemInt, hWnd, 1007, 0, 0
-            cmp eax, 1000000
+            mov edx, 1000000
+            cmp eax, edx
             jbe off_ok
-            mov eax, 1000000
+            mov eax, edx
         off_ok:
         .endif
         mov offset_ms, eax
