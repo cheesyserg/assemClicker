@@ -255,8 +255,7 @@ LoadSettings proc USES esi edi hWnd:DWORD
     push CFG_COUNT
     pop  edi
 ls_loop:
-    mov eax, dword ptr [esi+4]
-    shr eax, 16
+    movzx eax, word ptr [esi+6]
     invoke GetPrivateProfileIntA, addr secMain, dword ptr [esi], eax, addr iniFile
     movzx edx, word ptr [esi+4]
     invoke SetDlgItemInt, hWnd, edx, eax, 0
@@ -388,9 +387,9 @@ MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
     jne mp_pass
     mov edx, lParam
     mov eax, [edx]
-    mov ecx, [edx+4]
     mov targetX, eax
-    mov targetY, ecx
+    mov eax, [edx+4]
+    mov targetY, eax
     invoke SetDlgItemInt, hMainWnd, 1016, targetX, 1
     invoke SetDlgItemInt, hMainWnd, 1017, targetY, 1
     invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
@@ -566,8 +565,7 @@ StartClicking proc USES esi edi hWnd:DWORD
         jb  btn_ok
         xor eax, eax
     btn_ok:
-        mov edx, eax
-        movzx eax, byte ptr [downFlags + edx]
+        movzx eax, byte ptr [downFlags + eax]
         mov inputDown.mi.dwFlags, eax
         add eax, eax
         mov inputUp.mi.dwFlags, eax
