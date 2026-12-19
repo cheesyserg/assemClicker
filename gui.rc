@@ -16,11 +16,9 @@
 #define BS_AUTOCHECKBOX 0x0003
 #define SS_CENTER 0x01
 
-200 ICON "app_icon.ico" 
-
-100 DIALOGEX 0, 0, 320, 220
+100 DIALOG 0, 0, 320, 220
 STYLE DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_VISIBLE
-CAPTION "OP Assem Auto Clicker APP_VERSION_TOKEN"
+CAPTION "OP Auto Clicker APP_VERSION_TOKEN"
 BEGIN
     GROUPBOX        "Interval", -1, 5, 5, 310, 50
     EDITTEXT        1001, 15, 20, 35, 12, ES_NUMBER
@@ -38,19 +36,19 @@ BEGIN
     LTEXT           "ms", -1, 165, 37, 45, 10
 
     GROUPBOX        "Options", -1, 5, 60, 150, 50
-    LTEXT           "Button:", -1, 15, 75, 50, 10
+    LTEXT           "Btn:", -1, 15, 75, 50, 10
     COMBOBOX        1008, 70, 73, 75, 50, CBS_DROPDOWNLIST | WS_TABSTOP
-    LTEXT           "Type:", -1, 15, 93, 50, 10
+    LTEXT           "Type", -1, 15, 93, 50, 10
     COMBOBOX        1009, 70, 91, 75, 50, CBS_DROPDOWNLIST | WS_TABSTOP
 
     GROUPBOX        "Repeat", -1, 165, 60, 150, 50
     AUTORADIOBUTTON "Repeat", 1010, 175, 75, 40, 10, WS_GROUP
-    AUTORADIOBUTTON "Until stopped", 1012, 175, 93, 90, 10
+    AUTORADIOBUTTON "Always", 1012, 175, 93, 90, 10
     EDITTEXT        1011, 220, 73, 40, 12, ES_NUMBER
     LTEXT           "x", -1, 265, 75, 20, 10
 
-    GROUPBOX        "Position", -1, 5, 115, 310, 40
-    AUTORADIOBUTTON "Current", 1013, 15, 130, 70, 10, WS_GROUP
+    GROUPBOX        "Pos", -1, 5, 115, 310, 40
+    AUTORADIOBUTTON "Here", 1013, 15, 130, 70, 10, WS_GROUP
     AUTORADIOBUTTON "", 1014, 115, 130, 10, 10
     PUSHBUTTON      "Pick", 1015, 130, 128, 60, 14
     LTEXT           "X", -1, 200, 130, 10, 10
@@ -58,13 +56,13 @@ BEGIN
     LTEXT           "Y", -1, 255, 130, 10, 10
     EDITTEXT        1017, 265, 128, 35, 12
 
-    PUSHBUTTON      "Start (F6)", 1018, 5, 165, 150, 20
-    PUSHBUTTON      "Stop (F6)", 1019, 165, 165, 150, 20, WS_DISABLED
-    PUSHBUTTON      "Hotkey", 1020, 5, 190, 150, 20
+    PUSHBUTTON      "", 1018, 5, 165, 150, 20
+    PUSHBUTTON      "", 1019, 165, 165, 150, 20, WS_DISABLED
+    PUSHBUTTON      "Key", 1020, 5, 190, 150, 20
     PUSHBUTTON      "About", 1021, 165, 190, 150, 20
 END
 
-200 DIALOGEX 0, 0, 180, 80
+200 DIALOG 0, 0, 180, 80
 STYLE DS_MODALFRAME | WS_CAPTION | WS_SYSMENU | WS_VISIBLE | DS_CENTER
 CAPTION "Hotkey"
 BEGIN

@@ -41,8 +41,6 @@ UnregisterHotKey        PROTO :DWORD, :DWORD
 SetDlgItemInt           PROTO :DWORD, :DWORD, :DWORD, :DWORD
 GetDlgItemInt           PROTO :DWORD, :DWORD, :DWORD, :DWORD
 SetDlgItemTextA         PROTO :DWORD, :DWORD, :DWORD
-SetTimer                PROTO :DWORD, :DWORD, :DWORD, :DWORD
-KillTimer               PROTO :DWORD, :DWORD
 SendInput               PROTO :DWORD, :DWORD, :DWORD
 EndDialog               PROTO :DWORD, :DWORD
 MessageBoxA             PROTO :DWORD, :DWORD, :DWORD, :DWORD
@@ -53,18 +51,11 @@ SetCursorPos            PROTO :DWORD, :DWORD
 SetWindowsHookExA       PROTO :DWORD, :DWORD, :DWORD, :DWORD
 UnhookWindowsHookEx     PROTO :DWORD
 CallNextHookEx          PROTO :DWORD, :DWORD, :DWORD, :DWORD
-GetCursorPos            PROTO :DWORD
-CreateWindowExA         PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
-SetWindowPos            PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
-DestroyWindow           PROTO :DWORD
-GetAsyncKeyState        PROTO :DWORD
 MapVirtualKeyA          PROTO :DWORD, :DWORD
 GetKeyNameTextA         PROTO :DWORD, :DWORD, :DWORD
 wsprintfA               PROTO C :DWORD, :DWORD, :VARARG
 GetPrivateProfileIntA   PROTO :DWORD, :DWORD, :DWORD, :DWORD
 WritePrivateProfileStringA PROTO :DWORD, :DWORD, :DWORD, :DWORD
-LoadIconA               PROTO :DWORD, :DWORD
-SendMessageA            PROTO :DWORD, :DWORD, :DWORD, :DWORD
 
 ; NEW: Thread, timer precision, and QPC APIs
 CreateThread            PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
@@ -91,9 +82,6 @@ SetQpcInterval  PROTO :DWORD, :DWORD
 ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
 
 .data
-    WM_SETICON  equ 80h
-    ICON_SMALL   equ 0
-    ICON_BIG     equ 1
     WM_APP_STOP  equ 8001h
     CFG_COUNT    equ 5
     CB_COUNT     equ 5
@@ -108,8 +96,6 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     infoCap    db "Info", 0
     aboutCap   db "About", 0
     aboutMsg   db "OP Assem Auto Clicker APP_VERSION_TOKEN", 13, 10, "Credits: KDRN", 0
-    szStatic   db "STATIC", 0
-    fmtStr     db "X: %d, Y: %d", 0
     fmtInt     db "%d", 0
     cbLeft     db "Left", 0
     cbRight    db "Right", 0
@@ -146,8 +132,6 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     currentHotKeyCode dd 75h
 
 .data?
-    pt           POINT <>
-    coordStr     db 64 dup(?)
     szKeyName    db 32 dup(?)
     szBtnBuffer  db 64 dup(?)
     tempBuf      db 32 dup(?)
@@ -170,7 +154,6 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     isPicking    dd ?
     hMouseHook   dd ?
     hKbHook      dd ?
-    hToolTip     dd ?
     baseInterval dd ?
     hClickThread dd ?
     threadRunning dd ?
@@ -330,22 +313,19 @@ KbProc endp
 ; MouseProc — unchanged
 ; ---------------------------------------------------------------------------
 MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
-    .if nCode == 0 && wParam == 0201h && isPicking == 1
-        mov edx, lParam
-        mov eax, [edx]
-        mov ecx, [edx+4]
-        mov targetX, eax
-        mov targetY, ecx
-        invoke SetDlgItemInt, hMainWnd, 1016, targetX, 1
-        invoke SetDlgItemInt, hMainWnd, 1017, targetY, 1
-        invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
-        invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
-        mov isPicking, 0
-        invoke KillTimer, hMainWnd, 2
-        .if hToolTip != 0
-            invoke DestroyWindow, hToolTip
-            mov hToolTip, 0
+    .if nCode == 0 && isPicking == 1 && (wParam == 0201h || wParam == 0204h)
+        .if wParam == 0201h
+            mov edx, lParam
+            mov eax, [edx]
+            mov ecx, [edx+4]
+            mov targetX, eax
+            mov targetY, ecx
+            invoke SetDlgItemInt, hMainWnd, 1016, targetX, 1
+            invoke SetDlgItemInt, hMainWnd, 1017, targetY, 1
+            invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
+            invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
         .endif
+        mov isPicking, 0
         invoke UnhookWindowsHookEx, hMouseHook
         mov hMouseHook, 0
         mov eax, 1
@@ -681,10 +661,6 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         mov eax, hWnd
         mov hMainWnd, eax
 
-        invoke LoadIconA, hInstance, 200
-        invoke SendMessageA, hWnd, WM_SETICON, ICON_BIG, eax
-        invoke SendMessageA, hWnd, WM_SETICON, ICON_SMALL, eax
-
         invoke LoadSettings, hWnd
         invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
         invoke UpdateMainButtons, hWnd
@@ -709,9 +685,6 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         .elseif eax == 1015
             .if isPicking == 0
                 mov isPicking, 1
-                invoke CreateWindowExA, 88h, addr szStatic, 0, 90800001h, 0, 0, 100, 20, 0, 0, hInstance, 0
-                mov hToolTip, eax
-                invoke SetTimer, hWnd, 2, 15, 0
                 invoke SetWindowsHookExA, 14, offset MouseProc, hInstance, 0
                 mov hMouseHook, eax
             .endif
@@ -743,33 +716,6 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         .endif
         invoke UpdateMainButtons, hWnd
 
-    .elseif uMsg == 0113h ; WM_TIMER
-        .if wParam == 2
-            ; ---- Tooltip position-update timer (pick mode) ----
-            invoke GetCursorPos, addr pt
-            mov eax, pt.x
-            mov ecx, pt.y
-            invoke wsprintfA, addr coordStr, addr fmtStr, eax, ecx
-            invoke SendMessageA, hToolTip, 0Ch, 0, addr coordStr
-            mov eax, pt.x
-            add eax, 15
-            mov ecx, pt.y
-            add ecx, 15
-            invoke SetWindowPos, hToolTip, -1, eax, ecx, 160, 40, 10h
-            invoke GetAsyncKeyState, 1Bh ; VK_ESCAPE
-            test ax, 8000h
-            jz skip_esc
-                mov isPicking, 0
-                invoke KillTimer, hWnd, 2
-                .if hToolTip != 0
-                    invoke DestroyWindow, hToolTip
-                    mov hToolTip, 0
-                .endif
-                invoke UnhookWindowsHookEx, hMouseHook
-                mov hMouseHook, 0
-            skip_esc:
-        .endif
-
     .elseif uMsg == WM_APP_STOP
         invoke StopClicking, hWnd
 
@@ -778,12 +724,7 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
             invoke UnhookWindowsHookEx, hMouseHook
             mov hMouseHook, 0
         .endif
-        .if hToolTip != 0
-            invoke DestroyWindow, hToolTip
-            mov hToolTip, 0
-        .endif
         mov isPicking, 0
-        invoke KillTimer, hWnd, 2
         invoke StopClicking, hWnd   ; ensures thread is joined before exit
         invoke SaveSettings, hWnd
         invoke UnregisterHotKey, hWnd, 1
