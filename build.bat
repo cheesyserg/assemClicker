@@ -15,7 +15,8 @@ if errorlevel 1 exit /b 1
 echo Linking with size optimizations...
 if exist clicker.exe del /q clicker.exe
 link.exe /NOLOGO /SUBSYSTEM:WINDOWS /ENTRY:start ^
-     /ALIGN:512 /FILEALIGN:512 ^
+     /STUB:dos_stub.bin ^
+     /ALIGN:16 /FILEALIGN:16 ^
      /MERGE:.rdata=.text /MERGE:.data=.text ^
      /SECTION:.text,EWR ^
      /NODEFAULTLIB /FIXED /MANIFEST:NO ^
