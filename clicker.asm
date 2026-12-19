@@ -92,7 +92,6 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     inputDown  INPUT <0, <0, 0, 0, 0002h, 0, 0>>
     inputUp    INPUT <0, <0, 0, 0, 0004h, 0, 0>>
 
-    infoMsg    db "Random offset varies click delay.", 0
     infoCap    db "Info", 0
     aboutCap   db "About", 0
     aboutMsg   db "OP Assem Auto Clicker APP_VERSION_TOKEN", 13, 10, "Credits: KDRN", 0
@@ -322,7 +321,6 @@ MouseProc proc nCode:DWORD, wParam:DWORD, lParam:DWORD
             mov targetY, ecx
             invoke SetDlgItemInt, hMainWnd, 1016, targetX, 1
             invoke SetDlgItemInt, hMainWnd, 1017, targetY, 1
-            invoke SendDlgItemMessageA, hMainWnd, 1013, 00F1h, 0, 0
             invoke SendDlgItemMessageA, hMainWnd, 1014, 00F1h, 1, 0
         .endif
         mov isPicking, 0
@@ -504,10 +502,6 @@ StartClicking proc hWnd:DWORD
 
         ; Read button/click type from combo boxes
         invoke SendDlgItemMessageA, hWnd, 1008, 0147h, 0, 0
-        cmp eax, 3
-        jb  btn_ok
-        xor eax, eax
-    btn_ok:
         mov mouseBtnIdx, eax
         invoke SendDlgItemMessageA, hWnd, 1009, 0147h, 0, 0
         mov clickType, eax
@@ -521,31 +515,15 @@ StartClicking proc hWnd:DWORD
 
         ; Build baseInterval in milliseconds from HH:MM:SS:MS fields
         invoke GetDlgItemInt, hWnd, 1001, 0, 0
-        cmp eax, 999
-        jbe hh_ok
-        mov eax, 999
-    hh_ok:
         imul eax, 3600000
         mov interval_ms, eax
         invoke GetDlgItemInt, hWnd, 1002, 0, 0
-        cmp eax, 999
-        jbe mm_ok
-        mov eax, 999
-    mm_ok:
         imul eax, 60000
         add interval_ms, eax
         invoke GetDlgItemInt, hWnd, 1003, 0, 0
-        cmp eax, 999
-        jbe ss_ok
-        mov eax, 999
-    ss_ok:
         imul eax, 1000
         add interval_ms, eax
         invoke GetDlgItemInt, hWnd, 1004, 0, 0
-        cmp eax, 999
-        jbe ms_ok
-        mov eax, 999
-    ms_ok:
         add interval_ms, eax
         mov eax, interval_ms
         .if eax == 0
@@ -557,10 +535,6 @@ StartClicking proc hWnd:DWORD
         invoke SendDlgItemMessageA, hWnd, 1006, 00F0h, 0, 0 ; BM_GETCHECK
         .if eax == 1
             invoke GetDlgItemInt, hWnd, 1007, 0, 0
-            cmp eax, 1000000
-            jbe off_ok
-            mov eax, 1000000
-        off_ok:
             mov offset_ms, eax
         .else
             mov offset_ms, 0
@@ -602,17 +576,12 @@ StartClicking proc hWnd:DWORD
         mov threadRunning, 1
         invoke CreateThread, 0, 0, offset ClickThreadProc, 0, 0, 0
         mov hClickThread, eax
-        .if eax == 0
-            mov threadRunning, 0
-            invoke timeEndPeriod, 1
-        .else
-            mov isRunning, 1
-            ; Update UI buttons
-            invoke GetDlgItem, hWnd, 1018
-            invoke EnableWindow, eax, 0
-            invoke GetDlgItem, hWnd, 1019
-            invoke EnableWindow, eax, 1
-        .endif
+        mov isRunning, 1
+        ; Update UI buttons
+        invoke GetDlgItem, hWnd, 1018
+        invoke EnableWindow, eax, 0
+        invoke GetDlgItem, hWnd, 1019
+        invoke EnableWindow, eax, 1
 
     .endif
     ret
@@ -623,25 +592,19 @@ StartClicking endp
 ; ---------------------------------------------------------------------------
 StopClicking proc hWnd:DWORD
     .if isRunning == 1
-        ; ---- signal thread and wait for it ----
         mov threadRunning, 0
         .if hClickThread != 0
-            invoke WaitForSingleObject, hClickThread, 500
-            .if eax == 0
-                invoke CloseHandle, hClickThread
-                mov hClickThread, 0
-            .endif
+            invoke WaitForSingleObject, hClickThread, -1
+            invoke CloseHandle, hClickThread
+            mov hClickThread, 0
         .endif
-
-        .if hClickThread == 0
-            mov isRunning, 0
-            invoke timeEndPeriod, 1
-            ; Update UI buttons
-            invoke GetDlgItem, hWnd, 1018
-            invoke EnableWindow, eax, 1
-            invoke GetDlgItem, hWnd, 1019
-            invoke EnableWindow, eax, 0
-        .endif
+        mov isRunning, 0
+        invoke timeEndPeriod, 1
+        ; Update UI buttons
+        invoke GetDlgItem, hWnd, 1018
+        invoke EnableWindow, eax, 1
+        invoke GetDlgItem, hWnd, 1019
+        invoke EnableWindow, eax, 0
     .endif
     ret
 StopClicking endp
@@ -665,8 +628,6 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
         invoke RegisterHotKey, hWnd, 1, 0, currentHotKeyCode
         invoke UpdateMainButtons, hWnd
         invoke SetDlgItemInt, hWnd, 1011, 1, 0
-        invoke SendDlgItemMessageA, hWnd, 1012, 00F1h, 1, 0
-        invoke SendDlgItemMessageA, hWnd, 1013, 00F1h, 1, 0
         mov esi, offset cbTable
         push CB_COUNT
         pop  edi
@@ -680,9 +641,7 @@ DlgProc proc USES esi edi hWnd:DWORD, uMsg:DWORD, wParam:DWORD, lParam:DWORD
 
     .elseif uMsg == 0111h ; WM_COMMAND
         movzx eax, word ptr wParam
-        .if eax == 1005
-            invoke MessageBoxA, hWnd, addr infoMsg, addr infoCap, 40h
-        .elseif eax == 1015
+        .if eax == 1015
             .if isPicking == 0
                 mov isPicking, 1
                 invoke SetWindowsHookExA, 14, offset MouseProc, hInstance, 0
