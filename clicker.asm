@@ -35,7 +35,6 @@ LARGE_INTEGER ENDS
 ; --- 2. PROTOTYPES ---
 GetModuleHandleA        PROTO :DWORD
 DialogBoxParamA         PROTO :DWORD, :DWORD, :DWORD, :DWORD, :DWORD
-ExitProcess             PROTO :DWORD
 RegisterHotKey          PROTO :DWORD, :DWORD, :DWORD, :DWORD
 UnregisterHotKey        PROTO :DWORD, :DWORD
 SetDlgItemInt           PROTO :DWORD, :DWORD, :DWORD, :DWORD
@@ -198,7 +197,7 @@ start:
     invoke GetModuleHandleA, 0
     mov hInstance, eax
     invoke DialogBoxParamA, eax, 100, 0, offset DlgProc, 0
-    invoke ExitProcess, 0
+    ret
 
 ; ---------------------------------------------------------------------------
 ; SetQpcInterval — pick the next interval (base +/- random offset) and
