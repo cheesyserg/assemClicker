@@ -136,12 +136,12 @@ ClickThreadProc PROTO :DWORD           ; NEW: thread entry point
     keyHK      db "Hotkey", 0
     keyRand    db "Rand", 0
 
-    ; Table-driven settings: control ID, INI key, load default
-    cfgTable  dd 1001, offset keyHH, 0
-              dd 1002, offset keyMM, 0
-              dd 1003, offset keySS, 0
-              dd 1004, offset keyMS, 100
-              dd 1007, offset keyOffset, 40
+    ; Packed settings table: key ptr, then (default << 16) | control ID
+    cfgTable  dd offset keyHH, 000003E9h
+              dd offset keyMM, 000003EAh
+              dd offset keySS, 000003EBh
+              dd offset keyMS, 006403ECh
+              dd offset keyOffset, 002803EFh
 
     cbTable   dd 1008, offset cbLeft
               dd 1008, offset cbRight
@@ -256,9 +256,12 @@ LoadSettings proc USES esi edi hWnd:DWORD
     push CFG_COUNT
     pop  edi
 ls_loop:
-    invoke GetPrivateProfileIntA, addr secMain, dword ptr [esi+4], dword ptr [esi+8], addr iniFile
-    invoke SetDlgItemInt, hWnd, dword ptr [esi], eax, 0
-    add esi, 12
+    mov eax, dword ptr [esi+4]
+    shr eax, 16
+    invoke GetPrivateProfileIntA, addr secMain, dword ptr [esi], eax, addr iniFile
+    movzx edx, word ptr [esi+4]
+    invoke SetDlgItemInt, hWnd, edx, eax, 0
+    add esi, 8
     dec edi
     jnz ls_loop
     invoke GetPrivateProfileIntA, addr secMain, addr keyHK, 75h, addr iniFile
@@ -273,10 +276,11 @@ SaveSettings proc USES esi edi hWnd:DWORD
     push CFG_COUNT
     pop  edi
 ss_loop:
-    invoke GetDlgItemInt, hWnd, dword ptr [esi], 0, 0
+    movzx edx, word ptr [esi+4]
+    invoke GetDlgItemInt, hWnd, edx, 0, 0
     call IntToBuf
-    invoke WritePrivateProfileStringA, addr secMain, dword ptr [esi+4], addr tempBuf, addr iniFile
-    add esi, 12
+    invoke WritePrivateProfileStringA, addr secMain, dword ptr [esi], addr tempBuf, addr iniFile
+    add esi, 8
     dec edi
     jnz ss_loop
     mov eax, currentHotKeyCode
